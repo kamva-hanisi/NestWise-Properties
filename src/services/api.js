@@ -64,8 +64,8 @@ export const signUp = (payload) =>
     body: JSON.stringify(payload)
   });
 
-export const signIn = (payload) =>
-  request("/auth/signin", {
+export const signIn = (payload, { admin = false } = {}) =>
+  request(admin ? "/admin/signin" : "/auth/signin", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)

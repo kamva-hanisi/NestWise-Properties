@@ -27,11 +27,7 @@ const requestLabel = {
 };
 
 function AdminDashboard() {
-  const { isAuthenticated, user, login, logout } = useAuth();
-  const [form, setForm] = useState({
-    email: "",
-    password: ""
-  });
+  const { user, logout } = useAuth();
   const [dashboard, setDashboard] = useState({
     stats: {},
     bookings: [],
@@ -42,9 +38,6 @@ function AdminDashboard() {
     ownerPosts: []
   });
   const [error, setError] = useState("");
-  const [authError, setAuthError] = useState("");
-
-  const isAdmin = user?.role === "admin";
 
   const loadDashboard = async () => {
     setError("");
@@ -58,10 +51,8 @@ function AdminDashboard() {
   };
 
   useEffect(() => {
-    if (isAuthenticated && isAdmin) {
-      loadDashboard();
-    }
-  }, [isAuthenticated, isAdmin]);
+    loadDashboard();
+  }, [user.id]);
 
   const handleDeleteClient = async (clientId, clientName) => {
     const confirmed = window.confirm(
@@ -78,11 +69,6 @@ function AdminDashboard() {
     }
   };
 
-  const handleChange = (event) => {
-    const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: value }));
-  };
-
   function ownerPostSaved(post) {
     setDashboard((current) => ({
       ...current,
@@ -96,22 +82,6 @@ function AdminDashboard() {
       inquiries: current.inquiries.map((entry) => entry.id === inquiry.id ? { ...entry, ...inquiry } : entry)
     }));
   }
-
-  const handleAdminLogin = async (event) => {
-    event.preventDefault();
-    setAuthError("");
-
-    try {
-      const data = await login(form);
-
-      if (data.user.role !== "admin") {
-        logout();
-        setAuthError("This account is not an admin account.");
-      }
-    } catch (apiError) {
-      setAuthError(apiError.message);
-    }
-  };
 
   const renderRequests = (action) => {
     const items = dashboard.bookings.filter((booking) => booking.action === action);
@@ -153,54 +123,6 @@ function AdminDashboard() {
       </div>
     );
   };
-
-  if (!isAuthenticated || !isAdmin) {
-    return (
-      <div className="admin-shell">
-        <header className="admin-topbar">
-          <div className="container">
-            <strong>NestWise Admin</strong>
-            <a href="/">Client Site</a>
-          </div>
-        </header>
-        <main className="admin-login-page container">
-          <section className="auth-card admin-login-card">
-            <p className="eyebrow">Admin Side</p>
-            <h1>Company admin login</h1>
-            <p>Sign in to manage listings, owner submissions, enquiries, and viewings.</p>
-            <form className="auth-form" onSubmit={handleAdminLogin}>
-              <label>
-                <span>Email</span>
-                <input
-                  name="email"
-                  type="email"
-                  autoComplete="username"
-                  value={form.email}
-                  onChange={handleChange}
-                  required
-                />
-              </label>
-              <label>
-                <span>Password</span>
-                <input
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={form.password}
-                  onChange={handleChange}
-                  required
-                />
-              </label>
-              <button className="button button-primary" type="submit">
-                Open Admin Dashboard
-              </button>
-              {authError && <p className="alert alert-error">{authError}</p>}
-            </form>
-          </section>
-        </main>
-      </div>
-    );
-  }
 
   return (
     <div className="admin-shell">

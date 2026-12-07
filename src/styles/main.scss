@@ -1161,17 +1161,6 @@ textarea {
   }
 }
 
-.admin-login-page {
-  min-height: calc(100vh - 74px);
-  display: grid;
-  place-items: center;
-  padding: 60px 0;
-}
-
-.admin-login-card {
-  border-color: rgba(47, 111, 94, 0.2);
-}
-
 .admin-stats {
   display: grid;
   grid-template-columns: repeat(6, 1fr);

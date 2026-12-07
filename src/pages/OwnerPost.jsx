@@ -22,7 +22,7 @@ function OwnerPost({ goal }) {
   });
 
   if (!isAuthenticated) {
-    return <Navigate to="/signin" state={{ next: goal === "rent-out" ? "/post/rent" : "/post/sell" }} replace />;
+    return <Navigate to="/owners/signin" state={{ next: goal === "rent-out" ? "/post/rent" : "/post/sell" }} replace />;
   }
 
   const isRent = goal === "rent-out";

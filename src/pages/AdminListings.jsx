@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import AdminHeader from "../components/AdminHeader.jsx";
 import Icon from "../components/Icon.jsx";
 import { propertyTypes } from "../components/SearchForm.jsx";
@@ -188,23 +188,21 @@ function ListingEditor({ listing, onSave, onCancel }) {
 }
 
 export default function AdminListings() {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, logout } = useAuth();
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState(null);
   const [listing, setListing] = useState(null);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const isAdmin = isAuthenticated && user.role === "admin";
 
   useEffect(() => {
-    if (!isAdmin) return;
     const controller = new AbortController();
     getAdminListings(controller.signal).then(setData).catch((apiError) => {
       if (!controller.signal.aborted) setError(apiError.message);
     });
     return () => controller.abort();
-  }, [isAdmin]);
+  }, [user.id]);
 
   useEffect(() => {
     if (!data || !params.has("owner")) return;
@@ -214,7 +212,6 @@ export default function AdminListings() {
     setParams({}, { replace: true });
   }, [data, params, setParams]);
 
-  if (!isAdmin) return <Navigate to="/admin" replace />;
   const listings = data?.listings.filter((item) => !filter || item.state === filter) || [];
 
   function saved(item) {

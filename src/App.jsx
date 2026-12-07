@@ -1,5 +1,6 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout.jsx";
+import { useAuth } from "./context/AuthContext.jsx";
 import About from "./pages/About.jsx";
 import Contact from "./pages/Contact.jsx";
 import Compare from "./pages/Compare.jsx";
@@ -25,12 +26,23 @@ import RequestDetails from "./pages/RequestDetails.jsx";
 import Settings from "./pages/Settings.jsx";
 import Services from "./pages/Services.jsx";
 
+function RequireAdmin() {
+  const { isAuthenticated, user } = useAuth();
+  const { pathname, search } = useLocation();
+
+  if (isAuthenticated && user.role === "admin") return <Outlet />;
+
+  return <Navigate to="/admin/signin" state={{ next: pathname + search }} replace />;
+}
+
 function App() {
   return (
     <Routes>
-      <Route path="admin" element={<AdminDashboard />} />
-      <Route path="admin/listings" element={<AdminListings />} />
-      <Route path="admin/settings" element={<AdminSettings />} />
+      <Route element={<RequireAdmin />}>
+        <Route path="admin" element={<AdminDashboard />} />
+        <Route path="admin/listings" element={<AdminListings />} />
+        <Route path="admin/settings" element={<AdminSettings />} />
+      </Route>
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="properties" element={<Properties />} />
@@ -54,6 +66,9 @@ function App() {
         <Route path="settings" element={<Settings />} />
         <Route path="signin" element={<AuthPage key="signin" mode="signin" />} />
         <Route path="signup" element={<AuthPage key="signup" mode="signup" />} />
+        <Route path="owners/signin" element={<AuthPage key="owner-signin" area="owner" mode="signin" />} />
+        <Route path="owners/signup" element={<AuthPage key="owner-signup" area="owner" mode="signup" />} />
+        <Route path="admin/signin" element={<AuthPage key="admin-signin" area="admin" mode="signin" />} />
         <Route path="home" element={<Navigate to="/" replace />} />
         <Route path="*" element={<NotFound />} />
       </Route>

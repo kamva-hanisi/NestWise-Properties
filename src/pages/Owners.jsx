@@ -32,8 +32,8 @@ export default function Owners() {
           <>
             <p>Sign in to check the status of your properties and read updates from your agent.</p>
             <div className="auth-actions">
-              <Link className="button button-secondary" to="/signin" state={{ next: "/owners" }}>Sign in</Link>
-              <Link className="button button-ghost" to="/signup" state={{ next: "/owners" }}>Create account</Link>
+              <Link className="button button-secondary" to="/owners/signin">Owner sign in</Link>
+              <Link className="button button-ghost" to="/owners/signup">Create account</Link>
             </div>
           </>
         )}

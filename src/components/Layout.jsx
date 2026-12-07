@@ -114,7 +114,7 @@ function Layout() {
               <strong>NestWise</strong>
               <Link to="/about">About us</Link>
               <Link to="/contact">Contact an agent</Link>
-              <Link to="/admin">Staff sign in</Link>
+              <Link to="/admin/signin">Admin sign in</Link>
             </nav>
           </div>
           <p className="footer-credit">NestWise Properties <span>Designed by Kamva Hanisi</span></p>

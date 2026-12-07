@@ -252,23 +252,30 @@ app.post("/api/auth/signup", asyncRoute(async (req, res) => {
   });
 }));
 
-app.post("/api/auth/signin", asyncRoute(async (req, res) => {
-  const { email, password } = req.body || {};
-  const data = await readStore();
-  const user = data.users.find((item) => normalize(item.email) === normalize(email));
+function signInRoute(requiredRole) {
+  return asyncRoute(async (req, res) => {
+    const { email, password } = req.body || {};
+    const data = await readStore();
+    const user = data.users.find((item) => normalize(item.email) === normalize(email));
 
-  if (!user || typeof password !== "string" || !verifyPassword(password, user.passwordHash)) {
-    return res.status(401).json({ message: "Invalid email or password." });
-  }
+    if (!user || typeof password !== "string" || !verifyPassword(password, user.passwordHash)) {
+      return res.status(401).json({ message: "Invalid email or password." });
+    }
 
-  const token = signToken(user);
+    if (requiredRole && user.role !== requiredRole) {
+      return res.status(403).json({ message: "Sign in with an admin account to continue." });
+    }
 
-  return res.json({
-    message: "Signed in successfully.",
-    token,
-    user: publicUser(user)
+    return res.json({
+      message: "Signed in successfully.",
+      token: signToken(user),
+      user: publicUser(user)
+    });
   });
-}));
+}
+
+app.post("/api/auth/signin", signInRoute());
+app.post("/api/admin/signin", signInRoute("admin"));
 
 app.get("/api/admin/dashboard", requireAdmin, asyncRoute(async (_req, res) => {
   const data = await readStore();

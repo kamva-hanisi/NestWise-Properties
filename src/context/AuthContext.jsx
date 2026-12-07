@@ -51,8 +51,8 @@ export function AuthProvider({ children }) {
     return data;
   };
 
-  const login = async (payload) => {
-    const data = await signIn(payload);
+  const login = async (payload, options) => {
+    const data = await signIn(payload, options);
     saveSession(data);
     return data;
   };

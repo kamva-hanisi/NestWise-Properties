@@ -953,6 +953,23 @@ body {
   .auth-form .alert { margin: 0; }
 }
 
+.auth-area-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+
+  a {
+    color: var(--green-dark);
+    font-size: .9rem;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
 .owner-hero {
   display: grid;
   align-items: center;

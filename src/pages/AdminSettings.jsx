@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { Navigate } from "react-router-dom";
 import AdminHeader from "../components/AdminHeader.jsx";
 import SectionHeader from "../components/SectionHeader.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { changePassword, updateProfile } from "../services/api.js";
 
 function AdminSettings() {
-  const { isAuthenticated, user, logout, updateUser } = useAuth();
+  const { user, logout, updateUser } = useAuth();
   const [profile, setProfile] = useState({
     name: user?.name || "",
     phone: user?.phone || "",
@@ -23,26 +22,6 @@ function AdminSettings() {
   });
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-
-  if (!isAuthenticated) {
-    return <Navigate to="/admin" replace />;
-  }
-
-  if (user?.role !== "admin") {
-    return (
-      <div className="admin-shell">
-        <header className="admin-topbar">
-          <div className="container">
-            <strong>NestWise Admin</strong>
-            <a href="/">Client Site</a>
-          </div>
-        </header>
-        <section className="section container page-section">
-          <p className="alert alert-error">Admin access required.</p>
-        </section>
-      </div>
-    );
-  }
 
   const handleProfileChange = (event) => {
     const { name, value, type, checked } = event.target;
