@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation } from "react-router-dom";
 import PasswordField from "../components/PasswordField.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
-const initialForm = { name: "", email: "", phone: "", password: "", code: "" };
+const initialForm = { name: "", email: "", phone: "", password: "" };
 const pages = {
   client: {
     signIn: "/signin", signUp: "/signup", home: "/account",
@@ -15,18 +15,12 @@ const pages = {
   owner: {
     signIn: "/owner/signin", signUp: "/owner/signup", home: "/owner",
     title: "Website owner sign in",
-    intro: "Manage admin accounts and the public site's business details.",
-    signupTitle: "Create the website owner account",
-    signupIntro: "Use the email and one-time setup code configured for this website.",
-    codeLabel: "Setup code"
+    intro: "Manage admin accounts and the public site's business details."
   },
   admin: {
     signIn: "/admin/signin", signUp: "/admin/signup", home: "/admin",
     title: "Admin sign in",
-    intro: "Use your staff account to manage listings, property submissions, enquiries, and viewings.",
-    signupTitle: "Create your admin account",
-    signupIntro: "Use the email and invitation code provided by the website owner.",
-    codeLabel: "Invitation code"
+    intro: "Use your staff account to manage listings, property submissions, enquiries, and viewings."
   }
 };
 
@@ -43,10 +37,7 @@ function AuthPage({ mode, area = "client" }) {
   const { isAuthenticated, user, login, register } = useAuth();
   const { state } = useLocation();
   const page = pages[area];
-  const isClientPage = area === "client";
-  const isSignup = mode === "signup";
-  const needsCode = isSignup && !isClientPage;
-  const minimumPasswordLength = isClientPage ? 6 : 12;
+  const isSignup = area === "client" && mode === "signup";
   const next = typeof state?.next === "string" && returnPaths[area].test(state.next) ? state.next : page.home;
 
   if (isAuthenticated && user.role === area) {
@@ -63,7 +54,7 @@ function AuthPage({ mode, area = "client" }) {
     setError("");
     setSubmitting(true);
     try {
-      if (isSignup) await register({ ...form, code: form.code.trim() }, { area });
+      if (isSignup) await register(form, { area });
       else await login({ email: form.email, password: form.password }, { area });
     } catch (failure) {
       setError(failure.message);
@@ -88,20 +79,15 @@ function AuthPage({ mode, area = "client" }) {
             <span>Email address</span>
             <input name="email" type="email" autoComplete="username" value={form.email} onChange={change} maxLength={190} required />
           </label>
-          {isSignup && isClientPage && (
+          {isSignup && (
             <label>
               <span>Phone number (optional)</span>
               <input name="phone" type="tel" autoComplete="tel" value={form.phone} onChange={change} maxLength={40} />
             </label>
           )}
-          {needsCode && (
-            <PasswordField label={page.codeLabel} name="code" autoComplete="off" value={form.code}
-              onChange={change} maxLength={64} minLength={64} required />
-          )}
           <PasswordField label="Password" name="password" autoComplete={isSignup ? "new-password" : "current-password"}
-            value={form.password} onChange={change} minLength={isSignup ? minimumPasswordLength : undefined}
-            maxLength={needsCode ? 128 : undefined}
-            hint={isSignup ? `Use at least ${minimumPasswordLength} characters.` : undefined} required />
+            value={form.password} onChange={change} minLength={isSignup ? 6 : undefined}
+            hint={isSignup ? "Use at least 6 characters." : undefined} required />
           {error && <p className="alert alert-error" role="alert">{error}</p>}
           <button className="button button-secondary" type="submit" disabled={submitting}>
             {submitting ? "Please wait…" : isSignup ? "Create account" : "Sign in"}

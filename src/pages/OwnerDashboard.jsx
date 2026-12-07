@@ -20,13 +20,16 @@ function AdminAccounts({ initialAdmins }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [invitation, setInvitation] = useState(null);
+  const [copyStatus, setCopyStatus] = useState("");
   const nameInput = useRef(null);
+  const invitationInput = useRef(null);
 
   function edit(admin) {
     setForm(admin ? { ...admin, password: "" } : newAdmin);
     setError("");
     setNotice("");
     setInvitation(null);
+    setCopyStatus("");
     nameInput.current?.focus();
   }
 
@@ -39,6 +42,7 @@ function AdminAccounts({ initialAdmins }) {
     setNotice("");
     setError("");
     setInvitation(null);
+    setCopyStatus("");
     try {
       const payload = { name, email };
       const isInvitation = !id && setup === "invite";
@@ -51,12 +55,28 @@ function AdminAccounts({ initialAdmins }) {
         ? current.map((item) => item.id === admin.id ? admin : item)
         : [...current, admin]);
       setForm(newAdmin);
-      if (code) setInvitation({ code, email: admin.email });
-      else setNotice(id ? "Admin account updated." : "Admin account created.");
+      if (code) {
+        const url = new URL("/admin/signup", window.location.origin);
+        url.hash = new URLSearchParams({ code }).toString();
+        setInvitation({ url: url.href, email: admin.email });
+      } else {
+        setNotice(id ? "Admin account updated." : "Admin account created.");
+      }
     } catch (failure) {
       setError(failure.message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function copyInvitation() {
+    try {
+      await navigator.clipboard.writeText(invitation.url);
+      setCopyStatus("Invitation link copied.");
+    } catch {
+      invitationInput.current?.focus();
+      invitationInput.current?.select();
+      setCopyStatus("Link selected. Copy it from the field above.");
     }
   }
 
@@ -76,8 +96,8 @@ function AdminAccounts({ initialAdmins }) {
             </span>
             {admin.pending && !admin.disabled && (
               <button className="button button-ghost" type="button" disabled={saving}
-                aria-label={`Create a new invitation code for ${admin.email}`}
-                onClick={() => save({ name: admin.name, email: admin.email, setup: "invite" })}>New code</button>
+                aria-label={`Create a new invitation link for ${admin.email}`}
+                onClick={() => save({ name: admin.name, email: admin.email, setup: "invite" })}>New link</button>
             )}
             <button className="button button-ghost" type="button" disabled={saving}
               aria-label={`Edit ${admin.name}, ${admin.email}`} onClick={() => edit(admin)}>Edit</button>
@@ -85,7 +105,7 @@ function AdminAccounts({ initialAdmins }) {
         ))}
       </ul>
       <form className="settings-form owner-admin-form" onSubmit={(event) => { event.preventDefault(); save(form); }}>
-        <h3>{form.id ? "Edit admin account" : "Add an admin"}</h3>
+        <h3>{form.id ? "Edit admin account" : form.setup === "invite" ? "Invite an admin" : "Add an admin"}</h3>
         <label>
           <span>Full name</span>
           <input ref={nameInput} name="name" value={form.name} onChange={change} maxLength={120} required />
@@ -98,7 +118,7 @@ function AdminAccounts({ initialAdmins }) {
           <label>
             <span>Account setup</span>
             <select name="setup" value={form.setup} onChange={change}>
-              <option value="invite">Create a sign-up invitation</option>
+              <option value="invite">Create an invitation link</option>
               <option value="password">Set an initial password</option>
             </select>
           </label>
@@ -127,10 +147,14 @@ function AdminAccounts({ initialAdmins }) {
         <div className="alert alert-success owner-admin-invitation">
           <p role="status">Invitation created for {invitation.email}.</p>
           <label>
-            <span>Invitation code</span>
-            <input value={invitation.code} readOnly onFocus={(event) => event.target.select()} />
+            <span>Invitation link</span>
+            <input ref={invitationInput} value={invitation.url} readOnly onFocus={(event) => event.target.select()} />
           </label>
-          <p>Share this code privately with the recipient for <Link to="/admin/signup">Admin Sign Up</Link>. It expires in 48 hours.</p>
+          <div className="auth-actions">
+            <button className="button button-secondary" type="button" onClick={copyInvitation}>Copy invitation link</button>
+          </div>
+          {copyStatus && <p role="status">{copyStatus}</p>}
+          <p>Share this link privately with the recipient. It expires in 48 hours.</p>
         </div>
       )}
     </section>

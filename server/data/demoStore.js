@@ -33,6 +33,11 @@ export function updateStore(updater) {
 export const initialize = async () => {};
 export const readSiteSettings = async () => (await readStore()).siteSettings || defaultSiteSettings;
 export const writeSiteSettings = (settings) => updateStore((store) => ({ ...store, siteSettings: settings }));
+export async function readAdminInvitation(hash) {
+  const { users } = await readStore();
+  const admin = users.find((user) => user.role === "admin" && !user.disabled && !user.passwordHash && user.adminInviteHash === hash);
+  return admin ? { email: admin.email, expiresAt: admin.adminInviteExpiresAt } : null;
+}
 export const readProperties = async () => ((await readStore()).properties || properties).map(listingDefaults);
 export const readAgents = async () => agents;
 

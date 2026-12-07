@@ -17,6 +17,7 @@ import BuyApartments from "./pages/BuyApartments.jsx";
 import BuyHouses from "./pages/BuyHouses.jsx";
 import OwnerPost from "./pages/OwnerPost.jsx";
 import OwnerDashboard from "./pages/OwnerDashboard.jsx";
+import InviteSignupPage from "./pages/InviteSignupPage.jsx";
 import Owners from "./pages/Owners.jsx";
 import Properties from "./pages/Properties.jsx";
 import PropertyDetails from "./pages/PropertyDetails.jsx";
@@ -49,9 +50,10 @@ function App() {
       </Route>
       <Route element={<Layout managementAuth />}>
         <Route path="admin/signin" element={<AuthPage key="admin-signin" area="admin" mode="signin" />} />
-        <Route path="admin/signup" element={<AuthPage key="admin-signup" area="admin" mode="signup" />} />
+        <Route path="admin/signup" element={<InviteSignupPage key="admin-signup" area="admin" />} />
         <Route path="owner/signin" element={<AuthPage key="owner-signin" area="owner" mode="signin" />} />
-        <Route path="owner/signup" element={<AuthPage key="owner-signup" area="owner" mode="signup" />} />
+        <Route path="owner/signup" element={<InviteSignupPage key="owner-signup" area="owner" />} />
+        <Route path="owner/setup" element={<InviteSignupPage key="owner-setup" area="owner" />} />
       </Route>
       <Route element={<Layout />}>
         <Route index element={<Home />} />

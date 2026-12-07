@@ -186,6 +186,38 @@ export async function writeSiteSettings({ siteName, contactEmail, contactPhone, 
   `, [siteName, contactEmail, contactPhone, officeAddress]);
 }
 
+export async function readOwnerSetup(connection = pool) {
+  const { rows: [setup] } = await connection.query(`
+    SELECT email, code_hash AS "codeHash", expires_at AS "expiresAt" FROM owner_setup WHERE id = 1
+  `);
+  return setup || null;
+}
+
+export const issueOwnerSetup = ({ email, codeHash, expiresAt }) => transaction(async (connection) => {
+  const { rows } = await connection.query("SELECT role, email FROM users WHERE role = 'owner' OR LOWER(email) = $1", [email]);
+  if (rows.some(({ role }) => role === "owner")) {
+    throw new RequestError(409, "A website owner already exists. Setup links are for first-time setup.");
+  }
+  if (rows.length) throw new RequestError(409, "Choose an email address that has no account on this site.");
+
+  await connection.query(`
+    INSERT INTO owner_setup (id, email, code_hash, expires_at)
+    VALUES (1, $1, $2, $3)
+    ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, code_hash = EXCLUDED.code_hash,
+      expires_at = EXCLUDED.expires_at
+  `, [email, codeHash, expiresAt]);
+});
+
+export const clearOwnerSetup = (connection) => connection.query("DELETE FROM owner_setup WHERE id = 1");
+
+export async function readAdminInvitation(hash) {
+  const { rows: [invitation] } = await pool.query(`
+    SELECT email, admin_invite_expires_at AS "expiresAt"
+    FROM users WHERE role = 'admin' AND NOT disabled AND password_hash = '' AND admin_invite_hash = $1
+  `, [hash]);
+  return invitation || null;
+}
+
 async function transaction(operation) {
   const connection = await pool.connect();
 

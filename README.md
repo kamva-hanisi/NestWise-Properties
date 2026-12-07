@@ -63,22 +63,26 @@ Sign in to migrated accounts with their existing passwords.
 - Open a listing at `/properties/:id` for its photos, description, amenities, and availability. You can share it, see related homes, send an inquiry, or request a viewing, purchase, or rental.
 - Clients can create an account at `/signup`, sign in at `/signin`, and review viewing requests in `/account`.
 - Property sellers use a client account at `/submissions` to submit a property for sale or rent, track the review, and open published listings.
-- Staff can accept a website owner's invitation at `/admin/signup` and sign in at `/admin/signin`. The `/admin` dashboard supports property submission reviews, enquiry status updates, and viewing requests.
-- The first website owner registers at `/owner/signup` and signs in at `/owner/signin`. The `/owner` dashboard manages admin accounts and the site's public business name and contact details.
+- Staff use a private invitation link to register and sign in at `/admin/signin`. The `/admin` dashboard supports property submission reviews, enquiry status updates, and viewing requests.
+- The first website owner uses a private setup link and signs in at `/owner/signin`. The `/owner` dashboard manages admin accounts and the site's public business name and contact details.
 - Confirm a viewing or propose a different time from the admin dashboard. Clients can accept or suggest another time in **My Requests**. Viewing times use South African Standard Time (SAST).
 - Use `/admin/listings` to create a listing or convert an owner submission into a draft. Upload up to eight JPEG, PNG, or WebP photos (2 MB each), choose a cover photo, and publish, archive, or mark the listing sold or let. Sold and let listings stay accessible by direct link. Drafts and archived listings are visible to admins.
 
 ## Website owner setup
 
-For the first website owner, set `OWNER_EMAIL` to an unused email address and use a private `AUTH_SECRET` in `.env`. Generate a private code and set `OWNER_SETUP_CODE` to the output of this command.
+To hand off a fresh deployment, run this command against the PostgreSQL database used by that deployment. Use the buyer's email, the deployed website URL, and the private `AUTH_SECRET` configured for the backend.
 
 ```sh
-node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+npm run owner:link -- buyer@example.com https://properties.example.com
 ```
 
-Restart `npm run dev:api`, or recreate the app service with `docker compose up -d --build app` if you run the whole site in Docker. Open `/owner/signup` and enter the configured email, setup code, and a password of at least 12 characters. Completing registration uses up the setup code. An existing website owner can go straight to `/owner/signin`. The earlier `OWNER_EMAIL` and `OWNER_PASSWORD` startup setup remains available when `OWNER_SETUP_CODE` is empty.
+For the Docker app service, use `docker compose exec app npm run owner:link -- buyer@example.com https://properties.example.com`. The command can also read the website URL from `SITE_URL`.
 
-In **Admin accounts**, enter a staff member's name and email and select **Create invitation**. Share the generated code privately with the recipient, who can choose a password at `/admin/signup`. Each code expires after 48 hours and can be used once. **New code** replaces the previous code for a pending account. You can also set an initial password, edit accounts, reset passwords, and disable or restore sign-in. Disabling an account, resetting its password, or changing its email ends its existing sessions. **Site settings** updates the public business name and contact details.
+Share the printed link privately with the buyer. Their email is filled in on the setup page. They enter their name, choose a password, and go to the owner dashboard. The link expires after 48 hours and is consumed when the account is created. Run the command again to replace an unclaimed link. Once an owner account exists, use `/owner/signin`.
+
+For a local test, start PostgreSQL, `npm run dev:api`, and `npm run dev:web`, then pass `http://localhost:5173` as the website URL. The command checks that the running website accepts the generated link before printing it.
+
+In **Admin accounts → Invite an admin**, enter a staff member's name and email, select **Create invitation**, then **Copy invitation link**. Share the link privately. The recipient opens it and chooses a password for their prefilled email address. Each link expires after 48 hours and can be used once. **New link** replaces a pending invitation. You can also set an initial password, edit accounts, reset passwords, and disable or restore sign-in. Disabling an account, resetting its password, or changing its email ends its existing sessions. **Site settings** updates the public business name and contact details.
 
 ## Booking emails
 

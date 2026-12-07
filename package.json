@@ -12,6 +12,7 @@
     "dev:api": "node --watch server/index.js",
     "dev:demo": "concurrently \"node server/index.js --demo\" \"npm run client\"",
     "db:up": "docker compose up -d --wait postgres",
+    "owner:link": "node server/create-owner-link.js",
     "db:import-demo": "node server/import-demo.js",
     "dev:backend": "npm run server",
     "dev:frontend": "npm run client",

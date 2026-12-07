@@ -7,11 +7,12 @@ import { fileURLToPath } from "url";
 import { maxListingPhotos, maxPhotoBytes, publicListing, RequestError } from "./listings.js";
 import { adminBookingChange, clientViewingChange, requestedViewing } from "./viewings.js";
 import { sendBookingEmail } from "./bookingEmail.js";
+import { codeHash, codePattern, isPrivateAuthSecret, matchesCode } from "./setupCodes.js";
 import { inquiryStatuses, ownerSubmissionStatuses } from "../shared/propertyWorkflow.js";
 
 const demo = process.argv.includes("--demo");
 const { initialize, readAgents, readProperties, readStore, updateStore, saveListing, readListingPhoto,
-  readSiteSettings, writeSiteSettings } = demo
+  readSiteSettings, writeSiteSettings, readOwnerSetup = async () => null, clearOwnerSetup, readAdminInvitation } = demo
   ? await import("./data/demoStore.js")
   : await import("./data/store.js");
 
@@ -38,9 +39,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 const OWNER_EMAIL = process.env.OWNER_EMAIL;
 const OWNER_PASSWORD = process.env.OWNER_PASSWORD;
 const OWNER_SETUP_CODE = process.env.OWNER_SETUP_CODE;
-const codePattern = /^[a-f0-9]{64}$/;
-const hasPrivateAuthSecret = Boolean(process.env.AUTH_SECRET)
-  && !["nestwise-dev-secret-change-me", "demo-secret-change-me"].includes(AUTH_SECRET);
+const hasPrivateAuthSecret = isPrivateAuthSecret(process.env.AUTH_SECRET);
 const ownerSignupEnabled = hasPrivateAuthSecret && Boolean(OWNER_EMAIL) && codePattern.test(OWNER_SETUP_CODE || "");
 const adminInviteLifetime = 48 * 60 * 60 * 1000;
 
@@ -62,12 +61,6 @@ function ownerListing(post, properties) {
 }
 
 const normalize = (value = "") => String(value).trim().toLowerCase();
-const codeHash = (code) => crypto.createHash("sha256").update(code).digest("hex");
-
-function matchesCode(code, hash) {
-  return typeof code === "string" && codePattern.test(code) && typeof hash === "string" && codePattern.test(hash)
-    && crypto.timingSafeEqual(Buffer.from(codeHash(code), "hex"), Buffer.from(hash, "hex"));
-}
 
 function requestText(value, label, length, required = false) {
   const cleaned = typeof value === "string" ? value.trim() : "";
@@ -190,7 +183,9 @@ const requireAuth = asyncRoute(async (req, res, next) => {
 });
 
 const ensureAdminUser = async () => {
-  await updateStore((data) => {
+  await updateStore(async (data, connection) => {
+    const setup = await readOwnerSetup(connection);
+    if (setup?.email === normalize(ADMIN_EMAIL)) return;
     const adminExists = data.users.some((user) => user.role === "admin" || normalize(user.email) === normalize(ADMIN_EMAIL));
 
     if (!adminExists) {
@@ -212,8 +207,8 @@ const ensureAdminUser = async () => {
 const ensureOwnerUser = async () => {
   if (OWNER_SETUP_CODE || (!OWNER_EMAIL && !OWNER_PASSWORD)) return;
 
-  await updateStore((data) => {
-    if (data.users.some((user) => user.role === "owner")) return;
+  await updateStore(async (data, connection) => {
+    if (data.users.some((user) => user.role === "owner") || await readOwnerSetup(connection)) return;
     try {
       if (!hasPrivateAuthSecret) {
         throw new RequestError(400, "Set a private AUTH_SECRET before creating the website owner.");
@@ -292,8 +287,10 @@ app.post("/api/auth/signup", asyncRoute(async (req, res) => {
   };
   const token = signToken(user);
 
-  await updateStore((store) => {
-    if ((ownerSignupEnabled && normalize(OWNER_EMAIL) === cleanEmail)
+  await updateStore(async (store, connection) => {
+    const setup = await readOwnerSetup(connection);
+    const ownerEmail = setup?.email || (ownerSignupEnabled ? normalize(OWNER_EMAIL) : "");
+    if (cleanEmail === ownerEmail
       || store.users.some((account) => normalize(account.email) === cleanEmail)) {
       throw new RequestError(409, "An account with this email already exists.");
     }
@@ -336,31 +333,67 @@ app.post("/api/auth/signin", signInRoute("client"));
 app.post("/api/admin/signin", signInRoute("admin", "Sign in with an admin account to continue."));
 app.post("/api/owner/signin", signInRoute("owner", "Sign in with a website owner account to continue."));
 
+function validOwnerLink(setup, code) {
+  return setup && new Date(setup.expiresAt).getTime() > Date.now()
+    && matchesCode(code, setup.codeHash);
+}
+
+const invalidOwnerLink = "This setup link is invalid, expired, or already used. Ask for a new link or sign in if your account is ready.";
+const ownerSetupUnavailable = "Owner setup is unavailable. Set a private AUTH_SECRET in .env and restart the backend.";
+
+app.post("/api/owner/setup-link", asyncRoute(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!hasPrivateAuthSecret) throw new RequestError(503, ownerSetupUnavailable);
+  if (demo) throw new RequestError(503, "Owner setup links use PostgreSQL. Start the backend with npm run dev:api.");
+  const { code } = req.body || {};
+  if (typeof code !== "string" || !codePattern.test(code)) {
+    throw new RequestError(400, "Copy the complete setup URL from the terminal, including everything after #code=.");
+  }
+  const setup = await readOwnerSetup();
+  if (!setup) {
+    throw new RequestError(403, "This backend has no pending owner setup link. Sign in if setup is complete, or issue a link for this database.");
+  }
+  if (!matchesCode(code, setup.codeHash)) {
+    throw new RequestError(403, "This code does not match the latest setup link. Open the full link from the most recent command.");
+  }
+  if (new Date(setup.expiresAt).getTime() <= Date.now()) {
+    throw new RequestError(403, "This setup link has expired. Ask for a new link.");
+  }
+  res.json({ email: setup.email });
+}));
+
 app.post("/api/owner/signup", asyncRoute(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!hasPrivateAuthSecret) throw new RequestError(503, ownerSetupUnavailable);
   const { name, email, password, code } = req.body || {};
-  if (!ownerSignupEnabled) {
-    throw new RequestError(403, "Owner sign-up requires OWNER_EMAIL and a setup code configured on the server.");
-  }
   const cleanEmail = requestEmail(email);
-  if (cleanEmail !== normalize(OWNER_EMAIL) || !matchesCode(code, codeHash(OWNER_SETUP_CODE))) {
-    throw new RequestError(403, "The setup code or email address is incorrect.");
-  }
-  const user = {
-    id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
-    name: requestText(name, "Your name", 120, true),
-    email: cleanEmail,
-    passwordHash: staffPassword(password),
-    role: "owner",
-    createdAt: new Date().toISOString()
-  };
-  await updateStore((store) => {
+  let user;
+  await updateStore(async (store, connection) => {
+    const setup = await readOwnerSetup(connection);
+    if (setup) {
+      if (cleanEmail !== setup.email || !validOwnerLink(setup, code)) throw new RequestError(403, invalidOwnerLink);
+    } else {
+      if (!ownerSignupEnabled) throw new RequestError(403, "Use your private setup link to create the website owner account.");
+      if (cleanEmail !== normalize(OWNER_EMAIL) || !matchesCode(code, codeHash(OWNER_SETUP_CODE))) {
+        throw new RequestError(403, "The setup code or email address is incorrect.");
+      }
+    }
     if (store.users.some((account) => account.role === "owner")) {
       throw new RequestError(409, "The website owner account already exists. Sign in to continue.");
     }
     if (store.users.some((account) => normalize(account.email) === cleanEmail)) {
       throw new RequestError(409, "Use an unused email address for website owner setup.");
     }
+    user = {
+      id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
+      name: requestText(name, "Your name", 120, true),
+      email: cleanEmail,
+      passwordHash: staffPassword(password),
+      role: "owner",
+      createdAt: new Date().toISOString()
+    };
     store.users.push(user);
+    if (setup) await clearOwnerSetup(connection);
   });
   res.status(201).json({ token: signToken(user), user: publicUser(user) });
 }));
@@ -370,10 +403,22 @@ function clearAdminInvitation(user) {
   user.adminInviteExpiresAt = null;
 }
 
+const invalidAdminInvitation = "This invitation is invalid or has expired. Ask the website owner for a new invitation link.";
+
+app.post("/api/admin/invitation-link", asyncRoute(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const { code } = req.body || {};
+  if (typeof code !== "string" || !codePattern.test(code)) throw new RequestError(403, invalidAdminInvitation);
+  const invitation = await readAdminInvitation(codeHash(code));
+  if (!invitation || !(new Date(invitation.expiresAt).getTime() > Date.now())) {
+    throw new RequestError(403, invalidAdminInvitation);
+  }
+  res.json({ email: invitation.email });
+}));
+
 app.post("/api/admin/signup", asyncRoute(async (req, res) => {
   const { name, email, password, code } = req.body || {};
-  const invalidInvitation = "This invitation is invalid or has expired. Ask the website owner for a new code.";
-  if (typeof code !== "string" || !codePattern.test(code)) throw new RequestError(403, invalidInvitation);
+  if (typeof code !== "string" || !codePattern.test(code)) throw new RequestError(403, invalidAdminInvitation);
   const cleanEmail = requestEmail(email);
   const cleanName = requestText(name, "Your name", 120, true);
   let user;
@@ -381,7 +426,7 @@ app.post("/api/admin/signup", asyncRoute(async (req, res) => {
     user = store.users.find((account) => account.role === "admin" && normalize(account.email) === cleanEmail);
     if (!user || user.disabled || user.passwordHash || !(Date.parse(user.adminInviteExpiresAt) > Date.now())
       || !matchesCode(code, user.adminInviteHash)) {
-      throw new RequestError(403, invalidInvitation);
+      throw new RequestError(403, invalidAdminInvitation);
     }
     user.name = cleanName;
     user.passwordHash = staffPassword(password);
