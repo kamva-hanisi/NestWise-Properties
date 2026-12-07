@@ -1,26 +1,59 @@
 # NestWise Properties
 
-NestWise is a React and Express real estate site for buying, renting, selling, and arranging viewings. It uses Vite and Sass on the frontend and MySQL for its main data store.
+NestWise is a React and Express real estate site for buying, renting, selling, and arranging viewings. It uses Vite and Sass on the frontend and PostgreSQL for its data store.
 
-## Run locally
+## Run with Docker
 
-Install dependencies with Node.js 20 or later.
+Start Docker Desktop and use Docker Compose from the project directory. On a fresh checkout, copy `.env.example` to `.env` and set `PGPASSWORD`, `AUTH_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`.
 
 ```bash
-npm install
-npm run dev:demo
+docker compose up -d --build --wait
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Demo mode starts Vite and a loopback-only API on port 5000. It loads the sample listing and agent data from `server/data/properties.js`. Demo accounts, bookings, owner posts, and inquiries persist in the ignored `server/data/db.json` file. Set `DB_FILE` to use a different local file.
+Open [http://localhost:5173](http://localhost:5173). The app container serves React and the API on the same address and connects to PostgreSQL at `postgres:5432` over the Compose network. Set `APP_PORT` in `.env` to choose a different site port.
 
-### MySQL mode
+Check the backend at [http://localhost:5173/api/health](http://localhost:5173/api/health). Follow the app logs with `docker compose logs -f app`.
 
-1. Start your MySQL server.
-2. For a fresh database, import `database/nestwise_mysql.sql`. It creates the base tables and adds sample properties and agents. For an existing database, keep its data and start the updated server. Startup adds the new listing tables and viewing fields. The database user needs permission to create tables and alter the bookings table during this upgrade.
-3. Copy `.env.example` to `.env` and set `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, and `MYSQL_DATABASE`. Configure `AUTH_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`.
-4. Run `npm run dev` and open [http://localhost:5173](http://localhost:5173).
+Run `docker compose stop` to stop both services. PostgreSQL stores records and uploaded photos in the `postgres_data` volume. Compose initializes the schema and sample catalog when the volume is first created.
 
-To run each service in its own terminal, use `npm run dev:backend` and `npm run dev:frontend`. Vite proxies `/api` to port 5000 by default. Set `VITE_API_BASE_URL` if the frontend needs to reach a separately hosted API.
+### Connect pgAdmin 4 desktop
+
+In pgAdmin 4, right-click **Servers** and choose **Register → Server**. Name it **NestWise Docker** and enter these values on the **Connection** tab.
+
+| Field | Value |
+| --- | --- |
+| Host name/address | `127.0.0.1` |
+| Port | `15432` |
+| Maintenance database | `nestwise_properties` |
+| Username | `nestwise` |
+| Password | The `PGPASSWORD` value in `.env` |
+
+After saving, expand **Databases → nestwise_properties → Schemas → public → Tables**. Change `POSTGRES_HOST_PORT` in `.env` if you need a different host port. Docker publishes the database port on your computer’s loopback interface.
+
+### Run the frontend and backend in separate terminals
+
+You can run Vite and Express on your computer while PostgreSQL runs in Docker. Install the Node.js dependencies and free the site port if the Docker app is running.
+
+```powershell
+npm ci
+docker compose stop app
+docker compose up -d --wait postgres
+```
+
+Run `npm run dev:web` in the frontend terminal and `npm run dev:api` in the backend terminal, both from the project folder. Open [the frontend](http://localhost:5173) or check [the backend](http://localhost:5000/api/health). Vite forwards `/api` to Express, and Express connects to the local Docker database on `POSTGRES_HOST_PORT`.
+
+### Import demo records into a fresh database
+
+For a new PostgreSQL volume, start the database and build the app image before the app's first start.
+
+```bash
+docker compose up -d --wait postgres
+docker compose build app
+docker compose run --rm --user root --volume "./server/data/db.json:/tmp/nestwise-demo.json:ro" --env DB_FILE=/tmp/nestwise-demo.json app node server/import-demo.js
+docker compose up -d --wait
+```
+
+Sign in to migrated accounts with their existing passwords.
 
 ## Site features
 
@@ -36,16 +69,9 @@ To run each service in its own terminal, use `npm run dev:backend` and `npm run 
 
 Set `POSTMARK_SERVER_TOKEN`, `BOOKING_EMAIL_FROM` to a verified sender, and `SITE_URL` to the deployed site URL. The server emails the client’s account address when their request changes and honours their email-update preference. Agents can retry a failed email in the dashboard. Demo mode records status changes in the account and skips external delivery.
 
-## Build and serve
+## Hosted deployment
 
-```bash
-npm run build
-npm start
-```
-
-Express serves the built React app, listing images, and API from the same origin. For a local test of the production build with demo data, run `node server/index.js --demo` after building and open [http://localhost:5000](http://localhost:5000).
-
-The `render.yaml` file describes a full-stack Render service. Supply the hosted database values for `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, and `MYSQL_DATABASE`. The blueprint enables MySQL TLS. Set `AUTH_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` before starting the service. For a hosted database with a provisioned name, select that database and run the base table definitions from `database/nestwise_mysql.sql` before first startup. The sample inserts are optional. Leave `VITE_API_BASE_URL` unset for a same-origin deployment.
+The `render.yaml` file describes a Docker web service. Set `DATABASE_URL` to the hosted PostgreSQL connection string and configure `AUTH_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. The app initializes the schema at startup, so the database user needs permission to create tables and indexes. Run `database/sample-catalog.sql` against the initialized database to load the optional sample catalog.
 
 ## Listings API
 
