@@ -2,7 +2,9 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
 
 const request = async (path, options) => {
   const response = await fetch(`${API_BASE}${path}`, options);
-  const data = await response.json();
+  const data = await response.json().catch(() => {
+    throw new Error("NestWise could not load this information. Please try again.");
+  });
 
   if (!response.ok) {
     throw new Error(data.message || "Something went wrong.");
@@ -17,7 +19,7 @@ const authHeaders = () => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
-export const getProperties = (filters = {}) => {
+export const getProperties = (filters = {}, signal) => {
   const params = new URLSearchParams();
 
   Object.entries(filters).forEach(([key, value]) => {
@@ -25,10 +27,10 @@ export const getProperties = (filters = {}) => {
   });
 
   const query = params.toString();
-  return request(`/properties${query ? `?${query}` : ""}`);
+  return request(`/properties${query ? `?${query}` : ""}`, { signal });
 };
 
-export const getProperty = (id) => request(`/properties/${id}`);
+export const getProperty = (id, signal) => request(`/properties/${encodeURIComponent(id)}`, { signal });
 
 export const getAbout = () => request("/about");
 

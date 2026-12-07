@@ -21,7 +21,7 @@ function OwnerPost({ goal }) {
   });
 
   if (!isAuthenticated) {
-    return <Navigate to="/signin" replace />;
+    return <Navigate to="/signin" state={{ next: goal === "rent-out" ? "/post/rent" : "/post/sell" }} replace />;
   }
 
   const isRent = goal === "rent-out";

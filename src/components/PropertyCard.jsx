@@ -1,45 +1,42 @@
 import { Link } from "react-router-dom";
+import Icon from "./Icon.jsx";
+import CompareButton from "./CompareButton.jsx";
 
 function PropertyCard({ property, isFavorite, onFavorite }) {
+  const path = `/properties/${property.id}`;
+
   return (
     <article className="property-card">
-      <Link to={`/properties/${property.id}`} className="property-image-link">
-        <img src={property.image} alt={property.title} />
-      </Link>
+      <div className="property-media">
+        <Link to={path} className="property-image-link" tabIndex={-1} aria-hidden="true">
+          <img src={property.image} alt="" loading="lazy" />
+        </Link>
+        <span className="listing-badge">{property.status}</span>
+        <button
+          className="save-button"
+          type="button"
+          aria-pressed={isFavorite}
+          aria-label={`Save ${property.title}`}
+          onClick={() => onFavorite(property.id)}
+        >
+          <Icon name="heart" />
+        </button>
+      </div>
       <div className="property-card-body">
         <div className="property-meta">
-          <span>{property.status}</span>
           <strong>{property.formattedPrice}</strong>
+          {property.status === "For Rent" && <small>/ month</small>}
         </div>
-        <h3>
-          <Link to={`/properties/${property.id}`}>{property.title}</Link>
-        </h3>
-        <p className="location">{property.location}</p>
-        <dl>
-          <div>
-            <dt>Beds</dt>
-            <dd>{property.beds}</dd>
-          </div>
-          <div>
-            <dt>Baths</dt>
-            <dd>{property.baths}</dd>
-          </div>
-          <div>
-            <dt>Size</dt>
-            <dd>{property.size}</dd>
-          </div>
-        </dl>
+        <h3><Link to={path}>{property.title}</Link></h3>
+        <p className="location"><Icon name="pin" />{property.location}</p>
+        <ul className="card-specs" aria-label="Property features">
+          <li><Icon name="bed" />{property.beds} {property.beds === 1 ? "bed" : "beds"}</li>
+          <li><Icon name="bath" />{property.baths} {property.baths === 1 ? "bath" : "baths"}</li>
+          <li><Icon name="size" />{property.area}</li>
+        </ul>
         <div className="card-actions">
-          <Link className="button button-secondary" to={`/properties/${property.id}`}>
-            View Details
-          </Link>
-          <button
-            className="button button-ghost"
-            type="button"
-            onClick={() => onFavorite(property.id)}
-          >
-            {isFavorite ? "Saved" : "Save"}
-          </button>
+          <Link className="card-details" to={path} aria-label={`View details for ${property.title}`}>View details <Icon name="arrow" /></Link>
+          <CompareButton property={property} />
         </div>
       </div>
     </article>

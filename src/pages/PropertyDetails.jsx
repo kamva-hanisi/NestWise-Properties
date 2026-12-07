@@ -1,118 +1,128 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import BookingForm from "../components/BookingForm.jsx";
+import CompareButton from "../components/CompareButton.jsx";
 import ContactForm from "../components/ContactForm.jsx";
+import Icon from "../components/Icon.jsx";
+import PropertyGrid from "../components/PropertyGrid.jsx";
 import { useFavorites } from "../hooks/useFavorites.js";
-import { getProperties, getProperty } from "../services/api.js";
+import { useProperties } from "../hooks/useProperties.js";
+import { getProperty } from "../services/api.js";
 
 function PropertyDetails() {
   const { id } = useParams();
+  return <Listing key={id} id={id} />;
+}
+
+function Listing({ id }) {
   const [property, setProperty] = useState(null);
-  const [properties, setProperties] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [shareStatus, setShareStatus] = useState("");
+  const { properties } = useProperties();
   const { favorites, toggleFavorite, isFavorite } = useFavorites();
 
   useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      setError("");
+    const controller = new AbortController();
+    getProperty(id, controller.signal).then(setProperty).catch((apiError) => {
+      if (!controller.signal.aborted) setError(apiError.message);
+    });
 
-      try {
-        const [singleProperty, list] = await Promise.all([
-          getProperty(id),
-          getProperties()
-        ]);
-        setProperty(singleProperty);
-        setProperties(list.properties);
-      } catch (apiError) {
-        setError(apiError.message);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    load();
+    return () => controller.abort();
   }, [id]);
 
-  if (loading) {
-    return <p className="status container page-status">Loading property...</p>;
+  async function share() {
+    const url = new URL(`/properties/${id}`, window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareStatus("Link copied.");
+    } catch {
+      setShareStatus(url);
+    }
   }
 
-  if (error || !property) {
+  if (error) {
     return (
       <section className="section container page-section">
-        <p className="alert alert-error">{error || "Property not found."}</p>
-        <Link className="button button-primary" to="/properties">
-          Back to Properties
-        </Link>
+        <p className="alert alert-error" role="alert">{error}</p>
+        <Link className="button button-secondary" to="/properties">Back to properties</Link>
       </section>
     );
   }
 
+  if (!property) {
+    return <p className="status container page-status" role="status">Loading property…</p>;
+  }
+
+  const related = properties
+    .filter((item) => item.id !== property.id && item.status === property.status)
+    .sort((a, b) => Number(b.type === property.type) - Number(a.type === property.type))
+    .slice(0, 3);
+
   return (
     <section className="section container detail-page">
-      <div className="detail-hero">
+      <nav className="breadcrumbs" aria-label="Breadcrumb">
+        <Link to="/properties">Properties</Link>
+        <span aria-hidden="true">/</span>
+        <Link to={property.status === "For Rent" ? "/rent" : "/buy"}>{property.status}</Link>
+      </nav>
+
+      <div className="listing-hero">
         <img src={property.image} alt={property.title} />
-        <div>
-          <p className="eyebrow">{property.status}</p>
+        <div className="listing-summary">
+          <div className="listing-summary-top">
+            <span className="listing-badge">{property.status}</span>
+            <span>{property.type}</span>
+          </div>
           <h1>{property.title}</h1>
-          <p>{property.location}</p>
-          <strong>{property.formattedPrice}</strong>
-          <button
-            className="button button-ghost"
-            type="button"
-            onClick={() => toggleFavorite(property.id)}
-          >
-            {isFavorite(property.id) ? "Saved Property" : "Save Property"}
-          </button>
+          <p className="listing-location"><Icon name="pin" /> {property.location}</p>
+          <p className="listing-price">
+            <strong>{property.formattedPrice}</strong>
+            {property.status === "For Rent" && <span> / month</span>}
+          </p>
+          <a className="button button-secondary listing-viewing" href="#viewing">Request a viewing <Icon name="arrow" /></a>
+          <div className="listing-actions">
+            <button className="compare-button save-toggle" type="button" aria-pressed={isFavorite(property.id)} onClick={() => toggleFavorite(property.id)}>
+              <Icon name="heart" /> {isFavorite(property.id) ? "Saved" : "Save"}
+            </button>
+            <CompareButton property={property} />
+            <button className="compare-button" type="button" onClick={share}><Icon name="share" /> Share</button>
+          </div>
+          {shareStatus === "Link copied." && <p className="share-status" role="status">{shareStatus}</p>}
+          {shareStatus.startsWith("http") && <label><span>Property link</span><input readOnly value={shareStatus} onFocus={(event) => event.target.select()} /></label>}
         </div>
       </div>
 
-      <div className="detail-layout">
+      <div className="listing-panels">
         <div className="detail-panel">
-          <h2>Property Details</h2>
-          <dl className="detail-list">
-            <div>
-              <dt>Type</dt>
-              <dd>{property.type}</dd>
-            </div>
-            <div>
-              <dt>Beds</dt>
-              <dd>{property.beds}</dd>
-            </div>
-            <div>
-              <dt>Baths</dt>
-              <dd>{property.baths}</dd>
-            </div>
-            <div>
-              <dt>Size</dt>
-              <dd>{property.size}</dd>
-            </div>
-            <div>
-              <dt>Area</dt>
-              <dd>{property.area}</dd>
-            </div>
-            <div>
-              <dt>Saved</dt>
-              <dd>{favorites.includes(property.id) ? "Yes" : "No"}</dd>
-            </div>
+          <h2>Property details</h2>
+          <dl className="listing-facts">
+            {[
+              ["Type", property.type], ["Bedrooms", property.beds], ["Bathrooms", property.baths],
+              ["Size", property.size || "—"], ["Area", property.area || "—"]
+            ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
           </dl>
         </div>
 
-        <div className="detail-panel">
-          <h2>Book, Buy, or Rent</h2>
-          <BookingForm
-            property={property}
-            action={property.status === "For Rent" ? "rent" : "buy"}
-          />
+        <div className="detail-panel" id="viewing">
+          <h2>Request a viewing</h2>
+          <BookingForm property={property} />
         </div>
 
-        <div className="detail-panel">
-          <h2>General Contact</h2>
-          <ContactForm properties={properties} selectedProperty={property} />
+        <div className="detail-panel listing-inquiry">
+          <h2>Contact an agent</h2>
+          <ContactForm properties={[property]} selectedProperty={property} />
         </div>
       </div>
+
+      {related.length > 0 && (
+        <div className="related-properties">
+          <div className="feature-heading">
+            <h2>Similar properties</h2>
+            <Link className="button button-ghost" to={property.status === "For Rent" ? "/rent" : "/buy"}>See more listings <Icon name="arrow" /></Link>
+          </div>
+          <PropertyGrid properties={related} favorites={favorites} onFavorite={toggleFavorite} />
+        </div>
+      )}
     </section>
   );
 }

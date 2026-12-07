@@ -4,10 +4,8 @@ function Rent() {
   return (
     <PropertyMarketPage
       status="For Rent"
-      eyebrow="Rent a House"
       title="Homes available to rent"
-      text="Browse rental properties, book a viewing, and request to rent from your client account."
-      action="rent"
+      text="Explore available rentals and compare monthly prices."
     />
   );
 }

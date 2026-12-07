@@ -1,41 +1,32 @@
-import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import Icon from "../components/Icon.jsx";
 import PropertyGrid from "../components/PropertyGrid.jsx";
-import SectionHeader from "../components/SectionHeader.jsx";
 import { useFavorites } from "../hooks/useFavorites.js";
-import { getProperties } from "../services/api.js";
+import { useProperties } from "../hooks/useProperties.js";
 
 function Favorites() {
-  const [properties, setProperties] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { properties, loading, error } = useProperties();
   const { favorites, toggleFavorite } = useFavorites();
-
-  useEffect(() => {
-    getProperties()
-      .then((data) => setProperties(data.properties))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const savedProperties = useMemo(
-    () => properties.filter((property) => favorites.includes(property.id)),
-    [favorites, properties]
-  );
+  const saved = properties.filter((property) => favorites.includes(property.id));
 
   return (
     <section className="section container page-section">
-      <SectionHeader
-        eyebrow="Favorites"
-        title="Your saved properties"
-        text="Saved homes are kept in your browser with localStorage."
-      />
-      {loading ? (
-        <p className="status">Loading saved properties...</p>
+      <header className="market-heading">
+        <h1>Saved properties</h1>
+        <p>Keep track of the homes you like. Your list is saved in this browser.</p>
+      </header>
+      {loading && <p className="status" role="status">Loading saved properties…</p>}
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
+      {!loading && !error && (saved.length ? (
+        <PropertyGrid properties={saved} favorites={favorites} onFavorite={toggleFavorite} />
       ) : (
-        <PropertyGrid
-          properties={savedProperties}
-          favorites={favorites}
-          onFavorite={toggleFavorite}
-        />
-      )}
+        <div className="empty-state">
+          <Icon name="heart" />
+          <h2>No saved properties yet</h2>
+          <p>Select the heart on a property to save it here.</p>
+          <Link className="button button-secondary" to="/properties">Browse properties</Link>
+        </div>
+      ))}
     </section>
   );
 }

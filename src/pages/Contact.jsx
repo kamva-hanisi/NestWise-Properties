@@ -16,8 +16,8 @@ function Contact() {
           <p className="eyebrow">Contact</p>
           <h1>Let us find your perfect property.</h1>
           <p>
-            Send a message to the Express backend and a NestWise agent will receive
-            your inquiry details.
+            Ask about a listing, tell us what you’re looking for, or speak to an
+            agent about selling or letting your property.
           </p>
         </div>
         <ContactForm properties={properties} />

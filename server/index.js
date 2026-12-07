@@ -4,7 +4,11 @@ import express from "express";
 import cors from "cors";
 import path from "path";
 import { fileURLToPath } from "url";
-import { readAgents, readProperties, readStore, updateStore } from "./data/store.js";
+
+const demo = process.argv.includes("--demo");
+const { readAgents, readProperties, readStore, updateStore } = demo
+  ? await import("./data/demoStore.js")
+  : await import("./data/store.js");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -377,8 +381,12 @@ app.get("/api/properties", asyncRoute(async (req, res) => {
   const properties = await readProperties();
   const location = normalize(req.query.location);
   const type = normalize(req.query.type);
-  const maxPrice = Number(req.query.maxPrice || 0);
+  const minPrice = Number(req.query.minPrice) || 0;
+  const maxPrice = Number(req.query.maxPrice) || 0;
+  const minBeds = Number(req.query.minBeds) || 0;
+  const minBaths = Number(req.query.minBaths) || 0;
   const status = normalize(req.query.status);
+  const exactType = ["house", "townhouse", "apartment"].includes(type);
 
   const results = properties.filter((property) => {
     const matchesLocation =
@@ -386,12 +394,22 @@ app.get("/api/properties", asyncRoute(async (req, res) => {
       normalize(property.location).includes(location) ||
       normalize(property.city).includes(location) ||
       normalize(property.province).includes(location);
-    const matchesType = !type || normalize(property.type).includes(type);
-    const matchesPrice = !maxPrice || property.price <= maxPrice;
+    const propertyType = normalize(property.type);
+    const matchesType = exactType ? propertyType === type : propertyType.includes(type);
+    const matchesPrice = property.price >= minPrice && (!maxPrice || property.price <= maxPrice);
     const matchesStatus = !status || normalize(property.status) === status;
 
-    return matchesLocation && matchesType && matchesPrice && matchesStatus;
+    return matchesLocation && matchesType && matchesPrice && matchesStatus
+      && property.beds >= minBeds && property.baths >= minBaths;
   });
+
+  const sortBy = {
+    featured: (a, b) => Number(b.featured) - Number(a.featured),
+    "price-asc": (a, b) => a.price - b.price,
+    "price-desc": (a, b) => b.price - a.price,
+    "beds-desc": (a, b) => b.beds - a.beds
+  };
+  if (Object.hasOwn(sortBy, req.query.sort)) results.sort(sortBy[req.query.sort]);
 
   res.json({
     count: results.length,
@@ -607,8 +625,8 @@ app.use((error, _req, res, _next) => {
   res.status(500).json({ message: "Server error. Please try again." });
 });
 
-const server = app.listen(PORT, () => {
-  console.log(`NestWise API running on http://localhost:${PORT}`);
+const server = app.listen(PORT, demo ? "127.0.0.1" : undefined, () => {
+  console.log(`NestWise API running on http://localhost:${PORT}${demo ? " (local demo)" : ""}`);
 });
 
 server.on("error", (error) => {

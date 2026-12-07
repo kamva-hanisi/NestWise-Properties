@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "dev:demo": "concurrently \"node server/index.js --demo\" \"npm run client\"",
     "dev:backend": "npm run server",
     "dev:frontend": "npm run client",
     "client": "vite",

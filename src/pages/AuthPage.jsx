@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 
 const initialForm = {
@@ -18,12 +18,16 @@ const initialForm = {
 function AuthPage({ mode }) {
   const [form, setForm] = useState(initialForm);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const { isAuthenticated, login, register } = useAuth();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const next = typeof state?.next === "string" && /^\/(properties\/\d+|post\/(sell|rent))$/.test(state.next)
+    ? state.next : "/account";
   const isSignup = mode === "signup";
 
   if (isAuthenticated) {
-    return <Navigate to="/account" replace />;
+    return <Navigate to={next} replace />;
   }
 
   const handleChange = (event) => {
@@ -47,6 +51,7 @@ function AuthPage({ mode }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
+    setSubmitting(true);
 
     try {
       if (isSignup) {
@@ -55,9 +60,11 @@ function AuthPage({ mode }) {
         await login({ email: form.email, password: form.password });
       }
 
-      navigate("/account");
+      navigate(next, { replace: true });
     } catch (apiError) {
       setError(apiError.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -145,15 +152,15 @@ function AuthPage({ mode }) {
               required
             />
           </label>
-          <button className="button button-primary" type="submit">
-            {isSignup ? "Create Account" : "Sign In"}
+          <button className="button button-primary" type="submit" disabled={submitting}>
+            {submitting ? "Please wait…" : isSignup ? "Create Account" : "Sign In"}
           </button>
           {error && <p className="alert alert-error">{error}</p>}
         </form>
 
         <p className="auth-switch">
           {isSignup ? "Already have an account?" : "Need an account?"}{" "}
-          <Link to={isSignup ? "/signin" : "/signup"}>
+          <Link to={isSignup ? "/signin" : "/signup"} state={state}>
             {isSignup ? "Sign in" : "Sign up"}
           </Link>
         </p>

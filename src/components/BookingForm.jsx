@@ -27,10 +27,10 @@ function BookingForm({ property, action = "viewing" }) {
         <h3>Client account required</h3>
         <p>Sign in or create an account before booking, renting, or buying.</p>
         <div className="auth-actions">
-          <Link className="button button-primary" to="/signin">
+          <Link className="button button-primary" to="/signin" state={{ next: `/properties/${property.id}` }}>
             Sign In
           </Link>
-          <Link className="button button-ghost" to="/signup">
+          <Link className="button button-ghost" to="/signup" state={{ next: `/properties/${property.id}` }}>
             Sign Up
           </Link>
         </div>
@@ -45,8 +45,8 @@ function BookingForm({ property, action = "viewing" }) {
         <span>Request Type</span>
         <select name="action" value={form.action} onChange={handleChange}>
           <option value="viewing">Book Viewing</option>
-          <option value="buy">Buy House</option>
-          <option value="rent">Rent House</option>
+          <option value="buy">Request to buy</option>
+          <option value="rent">Request to rent</option>
         </select>
       </label>
       <label>

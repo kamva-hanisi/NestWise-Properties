@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout.jsx";
 import About from "./pages/About.jsx";
 import Contact from "./pages/Contact.jsx";
+import Compare from "./pages/Compare.jsx";
 import Favorites from "./pages/Favorites.jsx";
 import Home from "./pages/Home.jsx";
 import NotFound from "./pages/NotFound.jsx";
@@ -38,16 +39,17 @@ function App() {
         <Route path="rent" element={<Rent />} />
         <Route path="rent/houses" element={<RentHouses />} />
         <Route path="rent/apartments" element={<RentApartments />} />
-        <Route path="post/sell" element={<OwnerPost goal="sell" />} />
-        <Route path="post/rent" element={<OwnerPost goal="rent-out" />} />
+        <Route path="post/sell" element={<OwnerPost key="sell" goal="sell" />} />
+        <Route path="post/rent" element={<OwnerPost key="rent-out" goal="rent-out" />} />
         <Route path="services" element={<Services />} />
         <Route path="about" element={<About />} />
         <Route path="contact" element={<Contact />} />
         <Route path="favorites" element={<Favorites />} />
+        <Route path="compare" element={<Compare />} />
         <Route path="account" element={<Account />} />
         <Route path="settings" element={<Settings />} />
-        <Route path="signin" element={<AuthPage mode="signin" />} />
-        <Route path="signup" element={<AuthPage mode="signup" />} />
+        <Route path="signin" element={<AuthPage key="signin" mode="signin" />} />
+        <Route path="signup" element={<AuthPage key="signup" mode="signup" />} />
         <Route path="home" element={<Navigate to="/" replace />} />
         <Route path="*" element={<NotFound />} />
       </Route>

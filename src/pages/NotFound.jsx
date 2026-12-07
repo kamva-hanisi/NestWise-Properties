@@ -5,7 +5,7 @@ function NotFound() {
     <section className="section container page-section empty-page">
       <p className="eyebrow">404</p>
       <h1>Page not found</h1>
-      <p>The page you opened does not exist in the React router.</p>
+      <p>The page may have moved. You can browse available homes from the property listings.</p>
       <Link className="button button-primary" to="/">
         Go Home
       </Link>
