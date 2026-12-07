@@ -47,6 +47,8 @@ const mapUser = (row) => ({
   role: row.role,
   disabled: row.disabled,
   sessionVersion: row.session_version,
+  adminInviteHash: row.admin_invite_hash,
+  adminInviteExpiresAt: toIso(row.admin_invite_expires_at),
   preferences: {
     emailUpdates: Boolean(row.email_updates),
     smsUpdates: Boolean(row.sms_updates),
@@ -221,7 +223,7 @@ async function writeStore(data, connection) {
 
   await insertRows(connection, "users", `id, name, email, phone, password_hash, role,
       email_updates, sms_updates, preferred_market, preferred_province,
-      last_seen_at, created_at, disabled, session_version`, (data.users || []).map((user) => [
+      last_seen_at, created_at, disabled, session_version, admin_invite_hash, admin_invite_expires_at`, (data.users || []).map((user) => [
     user.id,
     user.name,
     user.email,
@@ -235,7 +237,9 @@ async function writeStore(data, connection) {
     toSqlDate(user.lastSeenAt),
     toSqlDate(user.createdAt),
     user.disabled ?? false,
-    user.sessionVersion ?? 0
+    user.sessionVersion ?? 0,
+    user.adminInviteHash || null,
+    toSqlDate(user.adminInviteExpiresAt)
   ]));
 
   await insertRows(connection, "bookings", `id, user_id, property_id, action, viewing_date, message,

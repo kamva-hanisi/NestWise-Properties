@@ -926,6 +926,14 @@ body {
   }
 }
 
+.owner-admin-invitation {
+  display: grid;
+  gap: 10px;
+
+  p { margin: 0; overflow-wrap: anywhere; }
+  a { text-decoration: underline; }
+}
+
 .listing-queue + .listing-queue { margin-top: 16px; }
 .listing-admin-list article { padding-block: 12px; border-top: 1px solid var(--line); }
 .listing-admin-list article > div:first-child { flex: 1 1 200px; }
@@ -1029,23 +1037,6 @@ body {
   h1 { letter-spacing: -.045em; }
   small { color: var(--muted); }
   .auth-form .alert { margin: 0; }
-}
-
-.auth-area-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-
-  a {
-    color: var(--green-dark);
-    font-size: .9rem;
-    font-weight: 700;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
 }
 
 .owner-hero {

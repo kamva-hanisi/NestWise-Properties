@@ -37,6 +37,12 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@nestwise.co.za";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 const OWNER_EMAIL = process.env.OWNER_EMAIL;
 const OWNER_PASSWORD = process.env.OWNER_PASSWORD;
+const OWNER_SETUP_CODE = process.env.OWNER_SETUP_CODE;
+const codePattern = /^[a-f0-9]{64}$/;
+const hasPrivateAuthSecret = Boolean(process.env.AUTH_SECRET)
+  && !["nestwise-dev-secret-change-me", "demo-secret-change-me"].includes(AUTH_SECRET);
+const ownerSignupEnabled = hasPrivateAuthSecret && Boolean(OWNER_EMAIL) && codePattern.test(OWNER_SETUP_CODE || "");
+const adminInviteLifetime = 48 * 60 * 60 * 1000;
 
 const toMoney = (value) =>
   new Intl.NumberFormat("en-ZA", {
@@ -56,6 +62,12 @@ function ownerListing(post, properties) {
 }
 
 const normalize = (value = "") => String(value).trim().toLowerCase();
+const codeHash = (code) => crypto.createHash("sha256").update(code).digest("hex");
+
+function matchesCode(code, hash) {
+  return typeof code === "string" && codePattern.test(code) && typeof hash === "string" && codePattern.test(hash)
+    && crypto.timingSafeEqual(Buffer.from(codeHash(code), "hex"), Buffer.from(hash, "hex"));
+}
 
 function requestText(value, label, length, required = false) {
   const cleaned = typeof value === "string" ? value.trim() : "";
@@ -198,12 +210,12 @@ const ensureAdminUser = async () => {
 };
 
 const ensureOwnerUser = async () => {
-  if (!OWNER_EMAIL && !OWNER_PASSWORD) return;
+  if (OWNER_SETUP_CODE || (!OWNER_EMAIL && !OWNER_PASSWORD)) return;
 
   await updateStore((data) => {
     if (data.users.some((user) => user.role === "owner")) return;
     try {
-      if (!process.env.AUTH_SECRET || ["nestwise-dev-secret-change-me", "demo-secret-change-me"].includes(AUTH_SECRET)) {
+      if (!hasPrivateAuthSecret) {
         throw new RequestError(400, "Set a private AUTH_SECRET before creating the website owner.");
       }
       const email = requestEmail(OWNER_EMAIL);
@@ -281,7 +293,8 @@ app.post("/api/auth/signup", asyncRoute(async (req, res) => {
   const token = signToken(user);
 
   await updateStore((store) => {
-    if (store.users.some((account) => normalize(account.email) === cleanEmail)) {
+    if ((ownerSignupEnabled && normalize(OWNER_EMAIL) === cleanEmail)
+      || store.users.some((account) => normalize(account.email) === cleanEmail)) {
       throw new RequestError(409, "An account with this email already exists.");
     }
     store.users.push(user);
@@ -295,7 +308,7 @@ app.post("/api/auth/signup", asyncRoute(async (req, res) => {
   });
 }));
 
-function signInRoute(requiredRole) {
+function signInRoute(requiredRole, roleError) {
   return asyncRoute(async (req, res) => {
     const { email, password } = req.body || {};
     const data = await readStore();
@@ -305,9 +318,10 @@ function signInRoute(requiredRole) {
       return res.status(401).json({ message: "Invalid email or password." });
     }
 
-    if (requiredRole && user.role !== requiredRole) {
-      const label = requiredRole === "owner" ? "a website owner" : "an admin";
-      return res.status(403).json({ message: `Sign in with ${label} account to continue.` });
+    if ((user.role || "client") !== requiredRole) {
+      return roleError
+        ? res.status(403).json({ message: roleError })
+        : res.status(401).json({ message: "Invalid email or password." });
     }
 
     return res.json({
@@ -318,17 +332,102 @@ function signInRoute(requiredRole) {
   });
 }
 
-app.post("/api/auth/signin", signInRoute());
-app.post("/api/admin/signin", signInRoute("admin"));
-app.post("/api/owner/signin", signInRoute("owner"));
+app.post("/api/auth/signin", signInRoute("client"));
+app.post("/api/admin/signin", signInRoute("admin", "Sign in with an admin account to continue."));
+app.post("/api/owner/signin", signInRoute("owner", "Sign in with a website owner account to continue."));
+
+app.post("/api/owner/signup", asyncRoute(async (req, res) => {
+  const { name, email, password, code } = req.body || {};
+  if (!ownerSignupEnabled) {
+    throw new RequestError(403, "Owner sign-up requires OWNER_EMAIL and a setup code configured on the server.");
+  }
+  const cleanEmail = requestEmail(email);
+  if (cleanEmail !== normalize(OWNER_EMAIL) || !matchesCode(code, codeHash(OWNER_SETUP_CODE))) {
+    throw new RequestError(403, "The setup code or email address is incorrect.");
+  }
+  const user = {
+    id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
+    name: requestText(name, "Your name", 120, true),
+    email: cleanEmail,
+    passwordHash: staffPassword(password),
+    role: "owner",
+    createdAt: new Date().toISOString()
+  };
+  await updateStore((store) => {
+    if (store.users.some((account) => account.role === "owner")) {
+      throw new RequestError(409, "The website owner account already exists. Sign in to continue.");
+    }
+    if (store.users.some((account) => normalize(account.email) === cleanEmail)) {
+      throw new RequestError(409, "Use an unused email address for website owner setup.");
+    }
+    store.users.push(user);
+  });
+  res.status(201).json({ token: signToken(user), user: publicUser(user) });
+}));
+
+function clearAdminInvitation(user) {
+  user.adminInviteHash = null;
+  user.adminInviteExpiresAt = null;
+}
+
+app.post("/api/admin/signup", asyncRoute(async (req, res) => {
+  const { name, email, password, code } = req.body || {};
+  const invalidInvitation = "This invitation is invalid or has expired. Ask the website owner for a new code.";
+  if (typeof code !== "string" || !codePattern.test(code)) throw new RequestError(403, invalidInvitation);
+  const cleanEmail = requestEmail(email);
+  const cleanName = requestText(name, "Your name", 120, true);
+  let user;
+  await updateStore((store) => {
+    user = store.users.find((account) => account.role === "admin" && normalize(account.email) === cleanEmail);
+    if (!user || user.disabled || user.passwordHash || !(Date.parse(user.adminInviteExpiresAt) > Date.now())
+      || !matchesCode(code, user.adminInviteHash)) {
+      throw new RequestError(403, invalidInvitation);
+    }
+    user.name = cleanName;
+    user.passwordHash = staffPassword(password);
+    clearAdminInvitation(user);
+  });
+  res.status(201).json({ token: signToken(user), user: publicUser(user) });
+}));
 
 const adminSummary = (user) => ({
-  id: user.id, name: user.name, email: user.email, disabled: user.disabled ?? false
+  id: user.id, name: user.name, email: user.email, disabled: user.disabled ?? false,
+  pending: !user.passwordHash, inviteExpiresAt: user.adminInviteExpiresAt || null
 });
 
 app.get("/api/owner/dashboard", requireOwner, asyncRoute(async (_req, res) => {
   const [{ users }, settings] = await Promise.all([readStore(), readSiteSettings()]);
   res.json({ admins: users.filter((user) => user.role === "admin").map(adminSummary), settings });
+}));
+
+app.post("/api/owner/admin-invitations", requireOwner, asyncRoute(async (req, res) => {
+  const { name, email } = req.body || {};
+  const cleanName = requestText(name, "A name", 120, true);
+  const cleanEmail = requestEmail(email);
+  const code = crypto.randomBytes(32).toString("hex");
+  let user;
+  await updateStore((store) => {
+    user = store.users.find((account) => normalize(account.email) === cleanEmail);
+    if (user && (user.role !== "admin" || user.passwordHash)) {
+      throw new RequestError(409, "An account with this email already exists.");
+    }
+    if (user?.disabled) throw new RequestError(409, "Enable this account before creating a new invitation.");
+    if (!user) {
+      user = {
+        id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
+        email: cleanEmail,
+        passwordHash: "",
+        role: "admin",
+        createdAt: new Date().toISOString()
+      };
+      store.users.push(user);
+    }
+    user.name = cleanName;
+    user.adminInviteHash = codeHash(code);
+    user.adminInviteExpiresAt = new Date(Date.now() + adminInviteLifetime).toISOString();
+  });
+  res.set("Cache-Control", "no-store");
+  res.status(201).json({ admin: adminSummary(user), code });
 }));
 
 app.post("/api/owner/admins", requireOwner, asyncRoute(async (req, res) => {
@@ -370,6 +469,7 @@ app.patch("/api/owner/admins/:id", requireOwner, asyncRoute(async (req, res) => 
 
     if (passwordHash || (cleanEmail && cleanEmail !== user.email) || (disabled && !user.disabled)) {
       user.sessionVersion = (user.sessionVersion ?? 0) + 1;
+      clearAdminInvitation(user);
     }
     user.name = cleanName ?? user.name;
     user.email = cleanEmail ?? user.email;

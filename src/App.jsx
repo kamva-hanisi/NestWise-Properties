@@ -47,6 +47,12 @@ function App() {
       <Route element={<RequireRole role="owner" />}>
         <Route path="owner" element={<OwnerDashboard />} />
       </Route>
+      <Route element={<Layout managementAuth />}>
+        <Route path="admin/signin" element={<AuthPage key="admin-signin" area="admin" mode="signin" />} />
+        <Route path="admin/signup" element={<AuthPage key="admin-signup" area="admin" mode="signup" />} />
+        <Route path="owner/signin" element={<AuthPage key="owner-signin" area="owner" mode="signin" />} />
+        <Route path="owner/signup" element={<AuthPage key="owner-signup" area="owner" mode="signup" />} />
+      </Route>
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="properties" element={<Properties />} />
@@ -73,8 +79,6 @@ function App() {
         <Route path="signup" element={<AuthPage key="signup" mode="signup" />} />
         <Route path="owners/signin" element={<Navigate to="/signin" state={{ next: "/submissions" }} replace />} />
         <Route path="owners/signup" element={<Navigate to="/signup" state={{ next: "/submissions" }} replace />} />
-        <Route path="admin/signin" element={<AuthPage key="admin-signin" area="admin" mode="signin" />} />
-        <Route path="owner/signin" element={<AuthPage key="owner-signin" area="owner" mode="signin" />} />
         <Route path="home" element={<Navigate to="/" replace />} />
         <Route path="*" element={<NotFound />} />
       </Route>

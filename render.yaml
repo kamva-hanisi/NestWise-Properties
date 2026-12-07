@@ -14,5 +14,7 @@ services:
         sync: false
       - key: OWNER_PASSWORD
         sync: false
+      - key: OWNER_SETUP_CODE
+        sync: false
       - key: DATABASE_URL
         sync: false

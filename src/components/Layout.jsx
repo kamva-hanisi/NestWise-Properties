@@ -27,7 +27,7 @@ function Brand({ siteName }) {
   );
 }
 
-function Layout() {
+function Layout({ managementAuth = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [settings, setSettings] = useState(defaultSiteSettings);
   const { isAuthenticated, user, logout } = useAuth();
@@ -87,7 +87,7 @@ function Layout() {
                 <Icon name="heart" /><span className="nav-icon-label">Saved</span>
                 {favorites.length > 0 && <span className="nav-count" aria-hidden="true">{favorites.length}</span>}
               </NavLink>
-              {isAuthenticated ? (
+              {!managementAuth && (isAuthenticated ? (
                 <>
                   <NavLink to={accountPaths[user.role] || "/account"}>My account</NavLink>
                   <button className="nav-button" type="button" onClick={() => { logout(); setMenuOpen(false); }}>Sign out</button>
@@ -97,7 +97,7 @@ function Layout() {
                   <NavLink to="/signin">Sign in</NavLink>
                   <NavLink className="button button-secondary nav-listing" to="/signup">Sign up</NavLink>
                 </>
-              )}
+              ))}
             </div>
           </div>
         </nav>
@@ -129,8 +129,6 @@ function Layout() {
               <strong>{settings.siteName}</strong>
               <Link to="/about">About us</Link>
               <Link to="/contact">Contact an agent</Link>
-              <Link to="/admin/signin">Admin sign in</Link>
-              <Link to="/owner/signin">Website owner sign in</Link>
             </nav>
           </div>
           <p className="footer-credit">{settings.siteName} <span>Designed by Kamva Hanisi</span></p>

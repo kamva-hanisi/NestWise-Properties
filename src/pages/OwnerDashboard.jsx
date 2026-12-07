@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
-import { getOwnerDashboard, saveAdminAccount, saveSiteSettings } from "../services/api.js";
+import { createAdminInvitation, getOwnerDashboard, saveAdminAccount, saveSiteSettings } from "../services/api.js";
 
-const newAdmin = { name: "", email: "", password: "", disabled: false };
+const newAdmin = { name: "", email: "", password: "", disabled: false, setup: "invite" };
+
+function adminStatus(admin) {
+  if (admin.disabled) return "Disabled";
+  if (!admin.pending) return "Active";
+  if (!admin.inviteExpiresAt) return "Needs invitation";
+  return Date.parse(admin.inviteExpiresAt) > Date.now() ? "Invited" : "Invitation expired";
+}
 
 function AdminAccounts({ initialAdmins }) {
   const [admins, setAdmins] = useState(initialAdmins);
@@ -11,12 +18,14 @@ function AdminAccounts({ initialAdmins }) {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [invitation, setInvitation] = useState(null);
   const nameInput = useRef(null);
 
   function edit(admin) {
     setForm(admin ? { ...admin, password: "" } : newAdmin);
     setError("");
     setNotice("");
+    setInvitation(null);
     nameInput.current?.focus();
   }
 
@@ -24,20 +33,25 @@ function AdminAccounts({ initialAdmins }) {
     setForm((current) => ({ ...current, [target.name]: target.type === "checkbox" ? target.checked : target.value }));
   }
 
-  async function submit(event) {
-    event.preventDefault();
+  async function save({ id, name, email, password, disabled, setup }) {
     setSaving(true);
     setNotice("");
     setError("");
+    setInvitation(null);
     try {
-      const { id, name, email, password, disabled } = form;
       const payload = { name, email };
-      if (id) payload.disabled = disabled;
-      if (!id || password) payload.password = password;
-      const { admin } = await saveAdminAccount(payload, id);
-      setAdmins((current) => id ? current.map((item) => item.id === id ? admin : item) : [...current, admin]);
+      const isInvitation = !id && setup === "invite";
+      if (!isInvitation) {
+        if (id) payload.disabled = disabled;
+        if (!id || password) payload.password = password;
+      }
+      const { admin, code } = isInvitation ? await createAdminInvitation(payload) : await saveAdminAccount(payload, id);
+      setAdmins((current) => current.some((item) => item.id === admin.id)
+        ? current.map((item) => item.id === admin.id ? admin : item)
+        : [...current, admin]);
       setForm(newAdmin);
-      setNotice(id ? "Admin account updated." : "Admin account created.");
+      if (code) setInvitation({ code, email: admin.email });
+      else setNotice(id ? "Admin account updated." : "Admin account created.");
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -57,14 +71,19 @@ function AdminAccounts({ initialAdmins }) {
               <span>{admin.email}</span>
             </div>
             <span className={`listing-badge${admin.disabled ? " owner-admin-disabled" : ""}`}>
-              {admin.disabled ? "Disabled" : "Active"}
+              {adminStatus(admin)}
             </span>
+            {admin.pending && !admin.disabled && (
+              <button className="button button-ghost" type="button" disabled={saving}
+                aria-label={`Create a new invitation code for ${admin.email}`}
+                onClick={() => save({ name: admin.name, email: admin.email, setup: "invite" })}>New code</button>
+            )}
             <button className="button button-ghost" type="button" disabled={saving}
               aria-label={`Edit ${admin.name}, ${admin.email}`} onClick={() => edit(admin)}>Edit</button>
           </li>
         ))}
       </ul>
-      <form className="settings-form owner-admin-form" onSubmit={submit}>
+      <form className="settings-form owner-admin-form" onSubmit={(event) => { event.preventDefault(); save(form); }}>
         <h3>{form.id ? "Edit admin account" : "Add an admin"}</h3>
         <label>
           <span>Full name</span>
@@ -74,12 +93,23 @@ function AdminAccounts({ initialAdmins }) {
           <span>Email address</span>
           <input name="email" type="email" value={form.email} onChange={change} maxLength={190} required />
         </label>
-        <label>
-          <span>{form.id ? "New password (optional)" : "Initial password"}</span>
-          <input name="password" type="password" value={form.password} onChange={change} autoComplete="new-password"
-            minLength={12} maxLength={128} aria-describedby="owner-admin-password-hint" required={!form.id} />
-          <small id="owner-admin-password-hint">Use at least 12 characters.</small>
-        </label>
+        {!form.id && (
+          <label>
+            <span>Account setup</span>
+            <select name="setup" value={form.setup} onChange={change}>
+              <option value="invite">Create a sign-up invitation</option>
+              <option value="password">Set an initial password</option>
+            </select>
+          </label>
+        )}
+        {(form.id || form.setup === "password") && (
+          <label>
+            <span>{form.id ? "New password (optional)" : "Initial password"}</span>
+            <input name="password" type="password" value={form.password} onChange={change} autoComplete="new-password"
+              minLength={12} maxLength={128} aria-describedby="owner-admin-password-hint" required={!form.id} />
+            <small id="owner-admin-password-hint">Use at least 12 characters.</small>
+          </label>
+        )}
         {form.id && (
           <label className="owner-admin-access">
             <input name="disabled" type="checkbox" checked={form.disabled} onChange={change} />
@@ -90,11 +120,21 @@ function AdminAccounts({ initialAdmins }) {
         {notice && <p className="alert alert-success" role="status">{notice}</p>}
         <div className="auth-actions">
           <button className="button button-secondary" type="submit" disabled={saving}>
-            {saving ? "Saving…" : form.id ? "Save admin" : "Create admin"}
+            {saving ? "Saving…" : form.id ? "Save admin" : form.setup === "invite" ? "Create invitation" : "Create admin"}
           </button>
           {form.id && <button className="button button-ghost" type="button" onClick={() => edit()} disabled={saving}>Cancel</button>}
         </div>
       </form>
+      {invitation && (
+        <div className="alert alert-success owner-admin-invitation">
+          <p role="status">Invitation created for {invitation.email}.</p>
+          <label>
+            <span>Invitation code</span>
+            <input value={invitation.code} readOnly onFocus={(event) => event.target.select()} />
+          </label>
+          <p>Share this code privately with the recipient for <Link to="/admin/signup">Admin Sign Up</Link>. It expires in 48 hours.</p>
+        </div>
+      )}
     </section>
   );
 }

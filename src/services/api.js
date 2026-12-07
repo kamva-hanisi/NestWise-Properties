@@ -57,8 +57,10 @@ export const createInquiry = (payload) =>
     body: JSON.stringify(payload)
   });
 
-export const signUp = (payload) =>
-  request("/auth/signup", {
+const signUpEndpoints = { admin: "/admin/signup", owner: "/owner/signup" };
+
+export const signUp = (payload, { area } = {}) =>
+  request(signUpEndpoints[area] || "/auth/signup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
@@ -75,6 +77,13 @@ export const signIn = (payload, { area } = {}) =>
 
 export const getSiteSettings = (signal) => request("/site-settings", { signal });
 export const getOwnerDashboard = (signal) => request("/owner/dashboard", { headers: authHeaders(), signal });
+
+export const createAdminInvitation = (payload) =>
+  request("/owner/admin-invitations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(payload)
+  });
 
 export const saveAdminAccount = (payload, id) =>
   request(id ? `/owner/admins/${encodeURIComponent(id)}` : "/owner/admins", {
