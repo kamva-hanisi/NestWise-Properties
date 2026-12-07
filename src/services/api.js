@@ -64,11 +64,30 @@ export const signUp = (payload) =>
     body: JSON.stringify(payload)
   });
 
-export const signIn = (payload, { admin = false } = {}) =>
-  request(admin ? "/admin/signin" : "/auth/signin", {
+const signInEndpoints = { admin: "/admin/signin", owner: "/owner/signin" };
+
+export const signIn = (payload, { area } = {}) =>
+  request(signInEndpoints[area] || "/auth/signin", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
+  });
+
+export const getSiteSettings = (signal) => request("/site-settings", { signal });
+export const getOwnerDashboard = (signal) => request("/owner/dashboard", { headers: authHeaders(), signal });
+
+export const saveAdminAccount = (payload, id) =>
+  request(id ? `/owner/admins/${encodeURIComponent(id)}` : "/owner/admins", {
+    method: id ? "PATCH" : "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(payload)
+  });
+
+export const saveSiteSettings = (settings) =>
+  request("/owner/site-settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(settings)
   });
 
 export const getMe = (signal) =>

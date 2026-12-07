@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext.jsx";
+import { getOwnerDashboard, saveAdminAccount, saveSiteSettings } from "../services/api.js";
+
+const newAdmin = { name: "", email: "", password: "", disabled: false };
+
+function AdminAccounts({ initialAdmins }) {
+  const [admins, setAdmins] = useState(initialAdmins);
+  const [form, setForm] = useState(newAdmin);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const nameInput = useRef(null);
+
+  function edit(admin) {
+    setForm(admin ? { ...admin, password: "" } : newAdmin);
+    setError("");
+    setNotice("");
+    nameInput.current?.focus();
+  }
+
+  function change({ target }) {
+    setForm((current) => ({ ...current, [target.name]: target.type === "checkbox" ? target.checked : target.value }));
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setSaving(true);
+    setNotice("");
+    setError("");
+    try {
+      const { id, name, email, password, disabled } = form;
+      const payload = { name, email };
+      if (id) payload.disabled = disabled;
+      if (!id || password) payload.password = password;
+      const { admin } = await saveAdminAccount(payload, id);
+      setAdmins((current) => id ? current.map((item) => item.id === id ? admin : item) : [...current, admin]);
+      setForm(newAdmin);
+      setNotice(id ? "Admin account updated." : "Admin account created.");
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="detail-panel owner-admin-accounts" aria-labelledby="owner-admins-title">
+      <h2 id="owner-admins-title">Admin accounts</h2>
+      {admins.length === 0 && <p>No admin accounts yet.</p>}
+      <ul className="owner-admin-list">
+        {admins.map((admin) => (
+          <li key={admin.id}>
+            <div>
+              <strong>{admin.name}</strong>
+              <span>{admin.email}</span>
+            </div>
+            <span className={`listing-badge${admin.disabled ? " owner-admin-disabled" : ""}`}>
+              {admin.disabled ? "Disabled" : "Active"}
+            </span>
+            <button className="button button-ghost" type="button" disabled={saving}
+              aria-label={`Edit ${admin.name}, ${admin.email}`} onClick={() => edit(admin)}>Edit</button>
+          </li>
+        ))}
+      </ul>
+      <form className="settings-form owner-admin-form" onSubmit={submit}>
+        <h3>{form.id ? "Edit admin account" : "Add an admin"}</h3>
+        <label>
+          <span>Full name</span>
+          <input ref={nameInput} name="name" value={form.name} onChange={change} maxLength={120} required />
+        </label>
+        <label>
+          <span>Email address</span>
+          <input name="email" type="email" value={form.email} onChange={change} maxLength={190} required />
+        </label>
+        <label>
+          <span>{form.id ? "New password (optional)" : "Initial password"}</span>
+          <input name="password" type="password" value={form.password} onChange={change} autoComplete="new-password"
+            minLength={12} maxLength={128} aria-describedby="owner-admin-password-hint" required={!form.id} />
+          <small id="owner-admin-password-hint">Use at least 12 characters.</small>
+        </label>
+        {form.id && (
+          <label className="owner-admin-access">
+            <input name="disabled" type="checkbox" checked={form.disabled} onChange={change} />
+            <span>Disable sign-in</span>
+          </label>
+        )}
+        {error && <p className="alert alert-error" role="alert">{error}</p>}
+        {notice && <p className="alert alert-success" role="status">{notice}</p>}
+        <div className="auth-actions">
+          <button className="button button-secondary" type="submit" disabled={saving}>
+            {saving ? "Saving…" : form.id ? "Save admin" : "Create admin"}
+          </button>
+          {form.id && <button className="button button-ghost" type="button" onClick={() => edit()} disabled={saving}>Cancel</button>}
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function SiteSettings({ initialSettings }) {
+  const [settings, setSettings] = useState(initialSettings);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  function change({ target }) {
+    setSettings((current) => ({ ...current, [target.name]: target.value }));
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await saveSiteSettings(settings);
+      setSettings(result.settings);
+      setNotice("Site settings saved.");
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="detail-panel settings-form" onSubmit={submit}>
+      <h2>Site settings</h2>
+      <p>These details appear on the public website.</p>
+      <label>
+        <span>Site name</span>
+        <input name="siteName" value={settings.siteName} onChange={change} maxLength={60} required />
+      </label>
+      <label>
+        <span>Public email address</span>
+        <input name="contactEmail" type="email" value={settings.contactEmail} onChange={change} maxLength={190} />
+      </label>
+      <label>
+        <span>Public phone number</span>
+        <input name="contactPhone" type="tel" value={settings.contactPhone} onChange={change} maxLength={40} />
+      </label>
+      <label>
+        <span>Office address</span>
+        <textarea name="officeAddress" value={settings.officeAddress} onChange={change} maxLength={200} rows={3} />
+      </label>
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
+      {notice && <p className="alert alert-success" role="status">{notice}</p>}
+      <button className="button button-secondary" type="submit" disabled={saving}>
+        {saving ? "Saving…" : "Save site settings"}
+      </button>
+    </form>
+  );
+}
+
+export default function OwnerDashboard() {
+  const { logout, token } = useAuth();
+  const [dashboard, setDashboard] = useState(null);
+  const [failure, setFailure] = useState(null);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setDashboard(null);
+    setFailure(null);
+    getOwnerDashboard(controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setDashboard(data); })
+      .catch((error) => { if (!controller.signal.aborted) setFailure(error); });
+    return () => controller.abort();
+  }, [reload, token]);
+
+  return (
+    <div className="admin-shell">
+      <header className="admin-topbar">
+        <div className="container owner-topbar">
+          <strong>Website owner</strong>
+          <nav aria-label="Owner navigation">
+            <Link to="/">View website</Link>
+            <button className="nav-button" type="button" onClick={logout}>Sign out</button>
+          </nav>
+        </div>
+      </header>
+      <main className="section container page-section settings-page">
+        <h1 className="owner-dashboard-title">Website management</h1>
+        {failure ? (
+          <div>
+            <p className="alert alert-error" role="alert">{failure.message}</p>
+            {failure.status === 401
+              ? <button className="button button-secondary" type="button" onClick={logout}>Sign in again</button>
+              : <button className="button button-secondary" type="button" onClick={() => setReload((current) => current + 1)}>Retry</button>}
+          </div>
+        ) : dashboard ? (
+          <div className="settings-grid">
+            <AdminAccounts initialAdmins={dashboard.admins} />
+            <SiteSettings initialSettings={dashboard.settings} />
+          </div>
+        ) : <p role="status">Loading website settings…</p>}
+      </main>
+    </div>
+  );
+}

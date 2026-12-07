@@ -2,6 +2,7 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { agents, properties } from "./properties.js";
 import { listingDefaults, photoIds, prepareListing, publicListing, RequestError } from "../listings.js";
+import { defaultSiteSettings } from "../../shared/siteSettings.js";
 
 const filename = process.env.DB_FILE || fileURLToPath(new URL("./db.json", import.meta.url));
 let pendingWrite = Promise.resolve();
@@ -30,6 +31,8 @@ export function updateStore(updater) {
 }
 
 export const initialize = async () => {};
+export const readSiteSettings = async () => (await readStore()).siteSettings || defaultSiteSettings;
+export const writeSiteSettings = (settings) => updateStore((store) => ({ ...store, siteSettings: settings }));
 export const readProperties = async () => ((await readStore()).properties || properties).map(listingDefaults);
 export const readAgents = async () => agents;
 

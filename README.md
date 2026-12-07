@@ -62,10 +62,17 @@ Sign in to migrated accounts with their existing passwords.
 - Save listings at `/favorites` and compare up to three at `/compare`. Both selections are stored in the current browser.
 - Open a listing at `/properties/:id` for its photos, description, amenities, and availability. You can share it, see related homes, send an inquiry, or request a viewing, purchase, or rental.
 - Clients can create an account at `/signup`, sign in at `/signin`, and review viewing requests in `/account`.
-- Owners enter through `/owners/signin` or create a NestWise account at `/owners/signup`. In `/owners`, they can submit a property for sale or rent, track the review, and open published listings.
-- Staff sign in at `/admin/signin` with an admin account. The `/admin` dashboard supports owner reviews, enquiry status updates, and viewing requests.
+- Property sellers use a client account at `/submissions` to submit a property for sale or rent, track the review, and open published listings.
+- Staff sign in at `/admin/signin` with an admin account. The `/admin` dashboard supports property submission reviews, enquiry status updates, and viewing requests.
+- The website owner signs in at `/owner/signin`. The `/owner` dashboard manages admin accounts and the site's public business name and contact details.
 - Confirm a viewing or propose a different time from the admin dashboard. Clients can accept or suggest another time in **My Requests**. Viewing times use South African Standard Time (SAST).
 - Use `/admin/listings` to create a listing or convert an owner submission into a draft. Upload up to eight JPEG, PNG, or WebP photos (2 MB each), choose a cover photo, and publish, archive, or mark the listing sold or let. Sold and let listings stay accessible by direct link. Drafts and archived listings are visible to admins.
+
+## Website owner setup
+
+Set `OWNER_EMAIL` to an unused email address in `.env`, choose an `OWNER_PASSWORD` of at least 12 characters, and use a private `AUTH_SECRET`. Restart `npm run dev:api`, or recreate the app service with `docker compose up -d --build app` if you run the whole site in Docker. The API creates the first website owner in PostgreSQL on startup. Once the account exists, later changes to those environment variables leave the account and password as saved in the database.
+
+Visit `/owner/signin` with the owner's credentials. Use **Admin accounts** to add staff, edit their details, reset passwords, or disable and restore sign-in. Disabling an account, resetting its password, or changing its email ends its existing sessions. **Site settings** updates the name in the website header and footer and the contact details on the Contact page.
 
 ## Booking emails
 

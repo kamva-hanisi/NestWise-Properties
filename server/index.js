@@ -10,7 +10,8 @@ import { sendBookingEmail } from "./bookingEmail.js";
 import { inquiryStatuses, ownerSubmissionStatuses } from "../shared/propertyWorkflow.js";
 
 const demo = process.argv.includes("--demo");
-const { initialize, readAgents, readProperties, readStore, updateStore, saveListing, readListingPhoto } = demo
+const { initialize, readAgents, readProperties, readStore, updateStore, saveListing, readListingPhoto,
+  readSiteSettings, writeSiteSettings } = demo
   ? await import("./data/demoStore.js")
   : await import("./data/store.js");
 
@@ -34,6 +35,8 @@ const asyncRoute = (handler) => (req, res, next) => {
 const AUTH_SECRET = process.env.AUTH_SECRET || "nestwise-dev-secret-change-me";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@nestwise.co.za";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
+const OWNER_EMAIL = process.env.OWNER_EMAIL;
+const OWNER_PASSWORD = process.env.OWNER_PASSWORD;
 
 const toMoney = (value) =>
   new Intl.NumberFormat("en-ZA", {
@@ -70,6 +73,13 @@ function requestEmail(value) {
   return email;
 }
 
+function staffPassword(value) {
+  if (typeof value !== "string" || value.trim().length < 12 || value.length > 128) {
+    throw new RequestError(400, "Use a password between 12 and 128 characters.");
+  }
+  return hashPassword(value);
+}
+
 const hashPassword = (password, salt = crypto.randomBytes(16).toString("hex")) => {
   const hash = crypto.pbkdf2Sync(password, salt, 120000, 64, "sha512").toString("hex");
   return `${salt}:${hash}`;
@@ -86,7 +96,7 @@ const verifyPassword = (password, storedHash = "") => {
 
 const signToken = (user) => {
   const payload = Buffer.from(
-    JSON.stringify({ userId: user.id, role: user.role, issuedAt: Date.now() })
+    JSON.stringify({ userId: user.id, sessionVersion: user.sessionVersion ?? 0, issuedAt: Date.now() })
   ).toString("base64url");
   const signature = crypto.createHmac("sha256", AUTH_SECRET).update(payload).digest("base64url");
 
@@ -143,7 +153,8 @@ const getUserFromRequest = async (req) => {
   if (!session) return null;
 
   const data = await readStore();
-  return data.users.find((user) => user.id === session.userId);
+  return data.users.find((user) => user.id === session.userId && !user.disabled
+    && (user.sessionVersion ?? 0) === (session.sessionVersion ?? 0));
 };
 
 const requireAuth = asyncRoute(async (req, res, next) => {
@@ -168,7 +179,7 @@ const requireAuth = asyncRoute(async (req, res, next) => {
 
 const ensureAdminUser = async () => {
   await updateStore((data) => {
-    const adminExists = data.users.some((user) => normalize(user.email) === normalize(ADMIN_EMAIL));
+    const adminExists = data.users.some((user) => user.role === "admin" || normalize(user.email) === normalize(ADMIN_EMAIL));
 
     if (!adminExists) {
       data.users.push({
@@ -186,28 +197,60 @@ const ensureAdminUser = async () => {
   });
 };
 
+const ensureOwnerUser = async () => {
+  if (!OWNER_EMAIL && !OWNER_PASSWORD) return;
+
+  await updateStore((data) => {
+    if (data.users.some((user) => user.role === "owner")) return;
+    try {
+      if (!process.env.AUTH_SECRET || ["nestwise-dev-secret-change-me", "demo-secret-change-me"].includes(AUTH_SECRET)) {
+        throw new RequestError(400, "Set a private AUTH_SECRET before creating the website owner.");
+      }
+      const email = requestEmail(OWNER_EMAIL);
+      if (data.users.some((user) => normalize(user.email) === email)) {
+        throw new RequestError(409, "Choose an unused OWNER_EMAIL.");
+      }
+      data.users.push({
+        id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
+        name: "Website Owner",
+        email,
+        phone: "",
+        passwordHash: staffPassword(OWNER_PASSWORD),
+        role: "owner",
+        createdAt: new Date().toISOString()
+      });
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      console.warn(`Website owner setup skipped. ${error.message}`);
+    }
+  });
+};
+
 try {
   await initialize();
   await ensureAdminUser();
+  await ensureOwnerUser();
 } catch (error) {
   console.error(`NestWise could not start its data store (${error.code || error.name}). Check the database settings and schema permissions.`);
   process.exit(1);
 }
 
-const requireAdmin = asyncRoute(async (req, res, next) => {
+const requireRole = (role, message) => asyncRoute(async (req, res, next) => {
   const user = await getUserFromRequest(req);
 
   if (!user) {
     return res.status(401).json({ message: "Please sign in to continue." });
   }
 
-  if (user.role !== "admin") {
-    return res.status(403).json({ message: "Admin access required." });
+  if (user.role !== role) {
+    return res.status(403).json({ message });
   }
 
   req.user = user;
   return next();
 });
+const requireAdmin = requireRole("admin", "Admin access required.");
+const requireOwner = requireRole("owner", "Website owner access required.");
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", app: "NestWise Properties API" });
@@ -258,12 +301,13 @@ function signInRoute(requiredRole) {
     const data = await readStore();
     const user = data.users.find((item) => normalize(item.email) === normalize(email));
 
-    if (!user || typeof password !== "string" || !verifyPassword(password, user.passwordHash)) {
+    if (!user || user.disabled || typeof password !== "string" || !verifyPassword(password, user.passwordHash)) {
       return res.status(401).json({ message: "Invalid email or password." });
     }
 
     if (requiredRole && user.role !== requiredRole) {
-      return res.status(403).json({ message: "Sign in with an admin account to continue." });
+      const label = requiredRole === "owner" ? "a website owner" : "an admin";
+      return res.status(403).json({ message: `Sign in with ${label} account to continue.` });
     }
 
     return res.json({
@@ -276,11 +320,86 @@ function signInRoute(requiredRole) {
 
 app.post("/api/auth/signin", signInRoute());
 app.post("/api/admin/signin", signInRoute("admin"));
+app.post("/api/owner/signin", signInRoute("owner"));
+
+const adminSummary = (user) => ({
+  id: user.id, name: user.name, email: user.email, disabled: user.disabled ?? false
+});
+
+app.get("/api/owner/dashboard", requireOwner, asyncRoute(async (_req, res) => {
+  const [{ users }, settings] = await Promise.all([readStore(), readSiteSettings()]);
+  res.json({ admins: users.filter((user) => user.role === "admin").map(adminSummary), settings });
+}));
+
+app.post("/api/owner/admins", requireOwner, asyncRoute(async (req, res) => {
+  const { name, email, password } = req.body || {};
+  const user = {
+    id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
+    name: requestText(name, "A name", 120, true),
+    email: requestEmail(email),
+    passwordHash: staffPassword(password),
+    role: "admin",
+    createdAt: new Date().toISOString()
+  };
+  await updateStore((store) => {
+    if (store.users.some((account) => normalize(account.email) === user.email)) {
+      throw new RequestError(409, "An account with this email already exists.");
+    }
+    store.users.push(user);
+  });
+  res.status(201).json({ admin: adminSummary(user) });
+}));
+
+app.patch("/api/owner/admins/:id", requireOwner, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const { name, email, password, disabled } = req.body || {};
+  const cleanName = name === undefined ? undefined : requestText(name, "A name", 120, true);
+  const cleanEmail = email === undefined ? undefined : requestEmail(email);
+  const passwordHash = password === undefined ? undefined : staffPassword(password);
+  if (disabled !== undefined && typeof disabled !== "boolean") {
+    throw new RequestError(400, "Choose whether the account can sign in.");
+  }
+
+  let user;
+  await updateStore((store) => {
+    user = store.users.find((account) => account.id === id && account.role === "admin");
+    if (!user) throw new RequestError(404, "Admin account not found.");
+    if (cleanEmail && store.users.some((account) => account.id !== id && normalize(account.email) === cleanEmail)) {
+      throw new RequestError(409, "An account with this email already exists.");
+    }
+
+    if (passwordHash || (cleanEmail && cleanEmail !== user.email) || (disabled && !user.disabled)) {
+      user.sessionVersion = (user.sessionVersion ?? 0) + 1;
+    }
+    user.name = cleanName ?? user.name;
+    user.email = cleanEmail ?? user.email;
+    user.passwordHash = passwordHash ?? user.passwordHash;
+    user.disabled = disabled ?? user.disabled;
+  });
+  res.json({ admin: adminSummary(user) });
+}));
+
+app.get("/api/site-settings", asyncRoute(async (_req, res) => {
+  res.json({ settings: await readSiteSettings() });
+}));
+
+app.put("/api/owner/site-settings", requireOwner, asyncRoute(async (req, res) => {
+  const { siteName, contactEmail, contactPhone, officeAddress } = req.body || {};
+  const email = requestText(contactEmail, "A public email address", 190);
+  const settings = {
+    siteName: requestText(siteName, "A site name", 60, true),
+    contactEmail: email ? requestEmail(email) : "",
+    contactPhone: requestText(contactPhone, "A phone number", 40),
+    officeAddress: requestText(officeAddress, "An office address", 200)
+  };
+  await writeSiteSettings(settings);
+  res.json({ settings });
+}));
 
 app.get("/api/admin/dashboard", requireAdmin, asyncRoute(async (_req, res) => {
   const data = await readStore();
   const properties = await readProperties();
-  const clientUsers = data.users.filter((user) => user.role !== "admin");
+  const clientUsers = data.users.filter((user) => user.role === "client");
   const enrichedBookings = data.bookings.map((booking) => ({
     ...booking,
     client: publicUser(data.users.find((user) => user.id === booking.userId)),
@@ -432,7 +551,7 @@ app.delete("/api/admin/clients/:id", requireAdmin, asyncRoute(async (req, res) =
   const data = await readStore();
   const client = data.users.find((user) => user.id === clientId);
 
-  if (!client || client.role === "admin") {
+  if (!client || client.role !== "client") {
     return res.status(404).json({ message: "Client not found." });
   }
 
@@ -489,8 +608,8 @@ app.patch("/api/auth/password", requireAuth, asyncRoute(async (req, res) => {
 }));
 
 app.delete("/api/auth/account", requireAuth, asyncRoute(async (req, res) => {
-  if (req.user.role === "admin") {
-    return res.status(403).json({ message: "Admin accounts cannot be deleted here." });
+  if (req.user.role !== "client") {
+    return res.status(403).json({ message: "This account cannot be deleted here." });
   }
 
   await updateStore((data) => ({

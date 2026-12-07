@@ -2,6 +2,7 @@ import pg from "pg";
 import { readFile } from "node:fs/promises";
 import { randomInt } from "node:crypto";
 import { listingDefaults, photoIds, prepareListing, RequestError } from "../listings.js";
+import { defaultSiteSettings } from "../../shared/siteSettings.js";
 
 const connection = process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {
   host: process.env.PGHOST || "127.0.0.1",
@@ -44,6 +45,8 @@ const mapUser = (row) => ({
   phone: row.phone || "",
   passwordHash: row.password_hash,
   role: row.role,
+  disabled: row.disabled,
+  sessionVersion: row.session_version,
   preferences: {
     emailUpdates: Boolean(row.email_updates),
     smsUpdates: Boolean(row.sms_updates),
@@ -162,6 +165,25 @@ export const readStore = async (connection = pool) => {
   };
 };
 
+export async function readSiteSettings() {
+  const { rows: [settings] } = await pool.query(`
+    SELECT site_name AS "siteName", contact_email AS "contactEmail",
+      contact_phone AS "contactPhone", office_address AS "officeAddress"
+    FROM site_settings WHERE id = 1
+  `);
+  return settings || defaultSiteSettings;
+}
+
+export async function writeSiteSettings({ siteName, contactEmail, contactPhone, officeAddress }) {
+  await pool.query(`
+    INSERT INTO site_settings (id, site_name, contact_email, contact_phone, office_address)
+    VALUES (1, $1, $2, $3, $4)
+    ON CONFLICT (id) DO UPDATE SET site_name = EXCLUDED.site_name,
+      contact_email = EXCLUDED.contact_email, contact_phone = EXCLUDED.contact_phone,
+      office_address = EXCLUDED.office_address
+  `, [siteName, contactEmail, contactPhone, officeAddress]);
+}
+
 async function transaction(operation) {
   const connection = await pool.connect();
 
@@ -199,7 +221,7 @@ async function writeStore(data, connection) {
 
   await insertRows(connection, "users", `id, name, email, phone, password_hash, role,
       email_updates, sms_updates, preferred_market, preferred_province,
-      last_seen_at, created_at`, (data.users || []).map((user) => [
+      last_seen_at, created_at, disabled, session_version`, (data.users || []).map((user) => [
     user.id,
     user.name,
     user.email,
@@ -211,7 +233,9 @@ async function writeStore(data, connection) {
     user.preferences?.preferredMarket || "buy",
     user.preferences?.preferredProvince || "",
     toSqlDate(user.lastSeenAt),
-    toSqlDate(user.createdAt)
+    toSqlDate(user.createdAt),
+    user.disabled ?? false,
+    user.sessionVersion ?? 0
   ]));
 
   await insertRows(connection, "bookings", `id, user_id, property_id, action, viewing_date, message,

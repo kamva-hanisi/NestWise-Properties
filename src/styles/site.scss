@@ -848,6 +848,84 @@ body {
 
 .editor-heading { margin-bottom: 14px; }
 .editor-heading h2 { margin: 0; }
+
+.custom-brand-name {
+  max-width: min(12ch, 35vw);
+  overflow-wrap: anywhere;
+  letter-spacing: -.035em;
+}
+
+.office-contact {
+  display: grid;
+  gap: 8px;
+  margin-top: 20px;
+  overflow-wrap: anywhere;
+  font-style: normal;
+
+  a { text-decoration: underline; }
+}
+
+.admin-topbar .owner-topbar {
+  flex-wrap: wrap;
+  gap: 16px;
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 18px;
+  }
+}
+
+.owner-dashboard-title {
+  margin: 0 0 24px;
+  font-size: clamp(2rem, 4vw, 3.1rem);
+  line-height: 1.05;
+  letter-spacing: -.05em;
+}
+
+.owner-admin-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-block: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  li > div {
+    flex: 1 1 180px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  li > div > span { display: block; color: var(--muted); }
+}
+
+.owner-admin-disabled {
+  background: #f4e8e2;
+  color: #733a29;
+}
+
+.owner-admin-form {
+  margin-top: 20px;
+
+  h3 { margin: 0; }
+
+  .owner-admin-access {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    input { width: auto; }
+  }
+}
+
 .listing-queue + .listing-queue { margin-top: 16px; }
 .listing-admin-list article { padding-block: 12px; border-top: 1px solid var(--line); }
 .listing-admin-list article > div:first-child { flex: 1 1 200px; }

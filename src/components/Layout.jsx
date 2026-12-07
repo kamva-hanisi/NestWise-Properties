@@ -2,32 +2,47 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useComparison, useFavorites } from "../hooks/useFavorites.js";
+import { getSiteSettings } from "../services/api.js";
+import { defaultSiteSettings } from "../../shared/siteSettings.js";
 import Icon from "./Icon.jsx";
 
 const links = [
   { label: "Buy", to: "/buy" },
   { label: "Rent", to: "/rent" },
-  { label: "Owners", to: "/owners" },
+  { label: "List a property", to: "/submissions" },
   { label: "Services", to: "/services" },
   { label: "About", to: "/about" }
 ];
 
-function Brand() {
+const accountPaths = { admin: "/admin", owner: "/owner" };
+
+function Brand({ siteName }) {
   return (
-    <Link className="brand" to="/" aria-label="NestWise Properties home">
+    <Link className="brand" to="/" aria-label={`${siteName} home`}>
       <span className="brand-mark"><Icon name="brand" /></span>
-      <span>NestWise <small>PROPERTIES</small></span>
+      {siteName === defaultSiteSettings.siteName
+        ? <span>NestWise <small>PROPERTIES</small></span>
+        : <span className="custom-brand-name">{siteName}</span>}
     </Link>
   );
 }
 
 function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [settings, setSettings] = useState(defaultSiteSettings);
   const { isAuthenticated, user, logout } = useAuth();
   const { favorites } = useFavorites();
   const { comparison } = useComparison();
   const { pathname } = useLocation();
   const navigationType = useNavigationType();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getSiteSettings(controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setSettings(data.settings); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -44,7 +59,7 @@ function Layout() {
       <a className="skip-link" href="#main-content">Skip to content</a>
       <header className="topbar">
         <nav className="navbar container" aria-label="Main navigation">
-          <Brand />
+          <Brand siteName={settings.siteName} />
           <button
             id="nav-toggle"
             className={`menu-toggle ${menuOpen ? "is-open" : ""}`}
@@ -74,7 +89,7 @@ function Layout() {
               </NavLink>
               {isAuthenticated ? (
                 <>
-                  <NavLink to={user.role === "admin" ? "/admin" : "/account"}>My account</NavLink>
+                  <NavLink to={accountPaths[user.role] || "/account"}>My account</NavLink>
                   <button className="nav-button" type="button" onClick={() => { logout(); setMenuOpen(false); }}>Sign out</button>
                 </>
               ) : (
@@ -89,13 +104,13 @@ function Layout() {
       </header>
 
       <main id="main-content" tabIndex={-1}>
-        <Outlet />
+        <Outlet context={settings} />
       </main>
 
       <footer className="site-footer">
         <div className="container">
           <div className="footer-main">
-            <div><Brand /><p>Property search and real estate services.</p></div>
+            <div><Brand siteName={settings.siteName} /><p>Property search and real estate services.</p></div>
             <nav aria-label="Explore properties">
               <strong>Explore</strong>
               <Link to="/properties">All properties</Link>
@@ -103,21 +118,22 @@ function Layout() {
               <Link to="/rent">Find a rental</Link>
               <Link to="/favorites">Saved properties</Link>
             </nav>
-            <nav aria-label="Owner services">
-              <strong>For owners</strong>
-              <Link to="/owners">Owner dashboard</Link>
+            <nav aria-label="Property submissions">
+              <strong>List a property</strong>
+              <Link to="/submissions">Property submissions</Link>
               <Link to="/post/sell">Sell a property</Link>
               <Link to="/post/rent">Rent out a property</Link>
               <Link to="/services">Our services</Link>
             </nav>
-            <nav aria-label="About NestWise">
-              <strong>NestWise</strong>
+            <nav aria-label="Company">
+              <strong>{settings.siteName}</strong>
               <Link to="/about">About us</Link>
               <Link to="/contact">Contact an agent</Link>
               <Link to="/admin/signin">Admin sign in</Link>
+              <Link to="/owner/signin">Website owner sign in</Link>
             </nav>
           </div>
-          <p className="footer-credit">NestWise Properties <span>Designed by Kamva Hanisi</span></p>
+          <p className="footer-credit">{settings.siteName} <span>Designed by Kamva Hanisi</span></p>
         </div>
       </footer>
     </div>

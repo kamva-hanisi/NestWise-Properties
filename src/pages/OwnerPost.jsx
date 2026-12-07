@@ -22,7 +22,7 @@ function OwnerPost({ goal }) {
   });
 
   if (!isAuthenticated) {
-    return <Navigate to="/owners/signin" state={{ next: goal === "rent-out" ? "/post/rent" : "/post/sell" }} replace />;
+    return <Navigate to="/signin" state={{ next: goal === "rent-out" ? "/post/rent" : "/post/sell" }} replace />;
   }
 
   const isRent = goal === "rent-out";
@@ -39,7 +39,7 @@ function OwnerPost({ goal }) {
 
     try {
       await createOwnerPost(form);
-      navigate("/owners", { state: { submitted: true }, replace: true });
+      navigate("/submissions", { state: { submitted: true }, replace: true });
     } catch (apiError) {
       setError(apiError.message);
     } finally {
@@ -140,7 +140,7 @@ function OwnerPost({ goal }) {
         </div>
 
         <div className="request-actions">
-          <Link className="button button-ghost" to="/owners">
+          <Link className="button button-ghost" to="/submissions">
             Cancel
           </Link>
           <button className="button button-secondary" type="submit" disabled={submitting}>

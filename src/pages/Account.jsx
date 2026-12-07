@@ -151,7 +151,7 @@ function Account() {
         <div className="detail-panel">
           <h2>My property submissions</h2>
           <OwnerSubmissions key={user.id} limit={2} />
-          <Link className="text-link" to="/owners">Open owner dashboard</Link>
+          <Link className="text-link" to="/submissions">Open property submissions</Link>
         </div>
       </div>
     </section>

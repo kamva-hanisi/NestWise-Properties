@@ -6,7 +6,9 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(190) NOT NULL,
   phone VARCHAR(40) NOT NULL DEFAULT '',
   password_hash VARCHAR(255) NOT NULL,
-  role VARCHAR(10) NOT NULL CHECK (role IN ('admin', 'client')) DEFAULT 'client',
+  role VARCHAR(10) NOT NULL DEFAULT 'client',
+  disabled BOOLEAN NOT NULL DEFAULT FALSE,
+  session_version INTEGER NOT NULL DEFAULT 0,
   email_updates BOOLEAN NOT NULL DEFAULT TRUE,
   sms_updates BOOLEAN NOT NULL DEFAULT FALSE,
   preferred_market VARCHAR(40) NOT NULL DEFAULT 'buy',
@@ -14,7 +16,30 @@ CREATE TABLE IF NOT EXISTS users (
   last_seen_at TIMESTAMPTZ NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  CONSTRAINT users_email_unique UNIQUE (email)
+  CONSTRAINT users_email_unique UNIQUE (email),
+  CONSTRAINT users_account_role_check CHECK (role IN ('admin', 'client', 'owner'))
+);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'users'::regclass AND conname = 'users_account_role_check'
+  ) THEN
+    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+    ALTER TABLE users ADD CONSTRAINT users_account_role_check CHECK (role IN ('admin', 'client', 'owner'));
+  END IF;
+END $$;
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS site_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  site_name VARCHAR(60) NOT NULL,
+  contact_email VARCHAR(190) NOT NULL,
+  contact_phone VARCHAR(40) NOT NULL,
+  office_address VARCHAR(200) NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS properties (

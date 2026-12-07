@@ -12,17 +12,21 @@ const pages = {
     signupIntro: "Create an account to browse, request viewings, and follow your property requests."
   },
   owner: {
-    signIn: "/owners/signin", signUp: "/owners/signup", label: "Owner sign in", home: "/owners",
-    title: "Owner sign in",
-    intro: "Use your NestWise account to submit properties and follow their review.",
-    signupTitle: "Create an account to list your property",
-    signupIntro: "Submit a property for sale or rent and track updates from your agent."
+    signIn: "/owner/signin", label: "Website owner sign in", home: "/owner",
+    title: "Website owner sign in",
+    intro: "Manage admin accounts and the public site's business details."
   },
   admin: {
     signIn: "/admin/signin", label: "Admin sign in", home: "/admin",
     title: "Admin sign in",
-    intro: "Use your staff account to manage listings, owner submissions, enquiries, and viewings."
+    intro: "Use your staff account to manage listings, property submissions, enquiries, and viewings."
   }
+};
+
+const returnPaths = {
+  client: /^\/(account|submissions|properties\/\d+|post\/(sell|rent))$/,
+  admin: /^\/admin(?:\/(?:listings(?:\?owner=\d+)?|settings))?$/,
+  owner: /^\/owner$/
 };
 
 function AuthPage({ mode, area = "client" }) {
@@ -32,15 +36,12 @@ function AuthPage({ mode, area = "client" }) {
   const { isAuthenticated, user, login, register } = useAuth();
   const { state } = useLocation();
   const page = pages[area];
-  const isAdminPage = area === "admin";
+  const isClientPage = area === "client";
   const isSignup = mode === "signup";
-  const returnPath = isAdminPage
-    ? /^\/admin(?:\/(?:listings(?:\?owner=\d+)?|settings))?$/
-    : /^\/(account|owners|properties\/\d+|post\/(sell|rent))$/;
-  const defaultPath = area === "client" && user?.role === "admin" ? "/admin" : page.home;
-  const next = typeof state?.next === "string" && returnPath.test(state.next) ? state.next : defaultPath;
+  const defaultPath = isClientPage ? (pages[user?.role]?.home || page.home) : page.home;
+  const next = typeof state?.next === "string" && returnPaths[area].test(state.next) ? state.next : defaultPath;
 
-  if (isAuthenticated && (!isAdminPage || user.role === "admin")) {
+  if (isAuthenticated && (isClientPage || user.role === area)) {
     return <Navigate to={next} replace />;
   }
 
@@ -55,7 +56,7 @@ function AuthPage({ mode, area = "client" }) {
     setSubmitting(true);
     try {
       if (isSignup) await register(form);
-      else await login({ email: form.email, password: form.password }, { admin: isAdminPage });
+      else await login({ email: form.email, password: form.password }, { area });
     } catch (failure) {
       setError(failure.message);
       setSubmitting(false);
@@ -97,7 +98,7 @@ function AuthPage({ mode, area = "client" }) {
             {submitting ? "Please wait…" : isSignup ? "Create account" : "Sign in"}
           </button>
         </form>
-        {!isAdminPage && (
+        {isClientPage && (
           <p className="auth-switch">
             {isSignup ? "Already have an account?" : "Need an account?"}{" "}
             <Link to={isSignup ? page.signIn : page.signUp} state={state}>{isSignup ? "Sign in" : "Sign up"}</Link>
