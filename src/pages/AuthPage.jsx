@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
+import PasswordField from "../components/PasswordField.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
 const initialForm = { name: "", email: "", phone: "", password: "", code: "" };
@@ -94,20 +95,13 @@ function AuthPage({ mode, area = "client" }) {
             </label>
           )}
           {needsCode && (
-            <label>
-              <span>{page.codeLabel}</span>
-              <input name="code" type="password" autoComplete="off" value={form.code} onChange={change}
-                maxLength={64} minLength={64} required />
-            </label>
+            <PasswordField label={page.codeLabel} name="code" autoComplete="off" value={form.code}
+              onChange={change} maxLength={64} minLength={64} required />
           )}
-          <label>
-            <span>Password</span>
-            <input name="password" type="password" autoComplete={isSignup ? "new-password" : "current-password"}
-              value={form.password} onChange={change} minLength={isSignup ? minimumPasswordLength : undefined}
-              maxLength={needsCode ? 128 : undefined}
-              aria-describedby={isSignup ? "signup-password-hint" : undefined} required />
-            {isSignup && <small id="signup-password-hint">Use at least {minimumPasswordLength} characters.</small>}
-          </label>
+          <PasswordField label="Password" name="password" autoComplete={isSignup ? "new-password" : "current-password"}
+            value={form.password} onChange={change} minLength={isSignup ? minimumPasswordLength : undefined}
+            maxLength={needsCode ? 128 : undefined}
+            hint={isSignup ? `Use at least ${minimumPasswordLength} characters.` : undefined} required />
           {error && <p className="alert alert-error" role="alert">{error}</p>}
           <button className="button button-secondary" type="submit" disabled={submitting}>
             {submitting ? "Please wait…" : isSignup ? "Create account" : "Sign in"}

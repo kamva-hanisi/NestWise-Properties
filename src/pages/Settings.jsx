@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
+import PasswordField from "../components/PasswordField.jsx";
 import SectionHeader from "../components/SectionHeader.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { changePassword, deleteAccount, updateProfile } from "../services/api.js";
@@ -176,26 +177,10 @@ function Settings() {
         <div className="settings-side">
           <form className="detail-panel settings-form" onSubmit={savePassword}>
             <h2>Password</h2>
-            <label>
-              <span>Current Password</span>
-              <input
-                name="currentPassword"
-                type="password"
-                value={passwords.currentPassword}
-                onChange={handlePasswordChange}
-                required
-              />
-            </label>
-            <label>
-              <span>New Password</span>
-              <input
-                name="newPassword"
-                type="password"
-                value={passwords.newPassword}
-                onChange={handlePasswordChange}
-                required
-              />
-            </label>
+            <PasswordField label="Current password" name="currentPassword" autoComplete="current-password"
+              value={passwords.currentPassword} onChange={handlePasswordChange} required />
+            <PasswordField label="New password" name="newPassword" autoComplete="new-password"
+              value={passwords.newPassword} onChange={handlePasswordChange} required />
             <button className="button button-secondary" type="submit">
               Change Password
             </button>

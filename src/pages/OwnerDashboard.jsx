@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import PasswordField from "../components/PasswordField.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { createAdminInvitation, getOwnerDashboard, saveAdminAccount, saveSiteSettings } from "../services/api.js";
 
@@ -103,12 +104,9 @@ function AdminAccounts({ initialAdmins }) {
           </label>
         )}
         {(form.id || form.setup === "password") && (
-          <label>
-            <span>{form.id ? "New password (optional)" : "Initial password"}</span>
-            <input name="password" type="password" value={form.password} onChange={change} autoComplete="new-password"
-              minLength={12} maxLength={128} aria-describedby="owner-admin-password-hint" required={!form.id} />
-            <small id="owner-admin-password-hint">Use at least 12 characters.</small>
-          </label>
+          <PasswordField key={form.id ?? "initial-password"} label={form.id ? "New password (optional)" : "Initial password"}
+            name="password" value={form.password} onChange={change} autoComplete="new-password"
+            minLength={12} maxLength={128} hint="Use at least 12 characters." required={!form.id} />
         )}
         {form.id && (
           <label className="owner-admin-access">
