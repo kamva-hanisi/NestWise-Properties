@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import AdminHeader from "../components/AdminHeader.jsx";
+import { EnquiryQueue, OwnerReviewQueue } from "../components/AdminWorkQueues.jsx";
 import BookingAdminControls from "../components/BookingAdminControls.jsx";
 import SectionHeader from "../components/SectionHeader.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -83,6 +83,20 @@ function AdminDashboard() {
     setForm((current) => ({ ...current, [name]: value }));
   };
 
+  function ownerPostSaved(post) {
+    setDashboard((current) => ({
+      ...current,
+      ownerPosts: current.ownerPosts.map((entry) => entry.id === post.id ? { ...entry, ...post } : entry)
+    }));
+  }
+
+  function inquirySaved(inquiry) {
+    setDashboard((current) => ({
+      ...current,
+      inquiries: current.inquiries.map((entry) => entry.id === inquiry.id ? { ...entry, ...inquiry } : entry)
+    }));
+  }
+
   const handleAdminLogin = async (event) => {
     event.preventDefault();
     setAuthError("");
@@ -153,13 +167,14 @@ function AdminDashboard() {
           <section className="auth-card admin-login-card">
             <p className="eyebrow">Admin Side</p>
             <h1>Company admin login</h1>
-            <p>Sign in here to view client accounts, bookings, renters, buyers, and inquiries.</p>
+            <p>Sign in to manage listings, owner submissions, enquiries, and viewings.</p>
             <form className="auth-form" onSubmit={handleAdminLogin}>
               <label>
                 <span>Email</span>
                 <input
                   name="email"
                   type="email"
+                  autoComplete="username"
                   value={form.email}
                   onChange={handleChange}
                   required
@@ -170,6 +185,7 @@ function AdminDashboard() {
                 <input
                   name="password"
                   type="password"
+                  autoComplete="current-password"
                   value={form.password}
                   onChange={handleChange}
                   required
@@ -192,8 +208,8 @@ function AdminDashboard() {
       <section className="section container page-section admin-page">
         <SectionHeader
           eyebrow="Admin Side"
-          title="Everything about clients and requests"
-          text="Review bookings, clients, renters, buyers, inquiries, and request status."
+          title="Agency dashboard"
+          text="Review owner submissions, manage enquiries, and coordinate property viewings."
         />
 
         {error && <p className="alert alert-error">{error}</p>}
@@ -225,12 +241,17 @@ function AdminDashboard() {
           </div>
           <div>
             <strong>{dashboard.stats.inquiries || 0}</strong>
-            <span>Inquiries</span>
+            <span>Enquiries</span>
           </div>
           <div>
             <strong>{dashboard.stats.ownerPosts || 0}</strong>
-            <span>Owner Posts</span>
+            <span>Owner submissions</span>
           </div>
+        </div>
+
+        <div className="admin-request-stack admin-workspace">
+          <OwnerReviewQueue posts={dashboard.ownerPosts} onSaved={ownerPostSaved} />
+          <EnquiryQueue inquiries={dashboard.inquiries} onSaved={inquirySaved} />
         </div>
 
         <div className="admin-request-stack">
@@ -241,29 +262,6 @@ function AdminDashboard() {
 
         <div className="admin-layout">
           <div className="admin-side">
-            <div className="detail-panel">
-              <h2>Owner Property Posts</h2>
-              {!dashboard.ownerPosts.length ? (
-                <p className="status">No owner property posts yet.</p>
-              ) : (
-                <div className="client-list">
-                  {dashboard.ownerPosts.map((post) => (
-                    <article key={post.id}>
-                      <strong>{post.title}</strong>
-                      <span>{post.listingGoal === "rent-out" ? "Rent out" : "Sell"}</span>
-                      <span>{post.propertyType}</span>
-                      <span>{post.location}</span>
-                      <span>Expected: {post.expectedPrice}</span>
-                      <span>Owner: {post.client?.name || "Client"}</span>
-                      {post.listing ? <span>Listing status: {post.listing.state}</span> : (
-                        <Link className="button button-ghost" to={`/admin/listings?owner=${post.id}`}>Create listing</Link>
-                      )}
-                    </article>
-                  ))}
-                </div>
-              )}
-            </div>
-
             <div className="detail-panel">
               <h2>Clients</h2>
               {!dashboard.clients.length ? (
@@ -295,22 +293,6 @@ function AdminDashboard() {
               <p>{dashboard.buyers.length} buyer requests</p>
             </div>
 
-            <div className="detail-panel">
-              <h2>Contact Inquiries</h2>
-              {!dashboard.inquiries.length ? (
-                <p className="status">No public inquiries yet.</p>
-              ) : (
-                <div className="client-list">
-                  {dashboard.inquiries.map((inquiry) => (
-                    <article key={inquiry.id}>
-                      <strong>{inquiry.name}</strong>
-                      <span>{inquiry.email}</span>
-                      <p>{inquiry.message}</p>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
         </div>
       </section>

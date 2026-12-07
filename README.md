@@ -61,8 +61,10 @@ Sign in to migrated accounts with their existing passwords.
 - Search by location, property type, market, price range, bedrooms, and bathrooms. Filter and sort choices are stored in the URL so you can reopen or share a search.
 - Save listings at `/favorites` and compare up to three at `/compare`. Both selections are stored in the current browser.
 - Open a listing at `/properties/:id` for its photos, description, amenities, and availability. You can share it, see related homes, send an inquiry, or request a viewing, purchase, or rental.
-- Create an account to manage requests and owner submissions. Submit a property for sale at `/post/sell` or to rent out at `/post/rent`.
-- Sign in at `/admin` to review client requests. Confirm a viewing or propose a different time. Clients can accept or suggest another time in **My Requests**. Viewing times use South African Standard Time (SAST).
+- Create a client or owner account at `/signup` and sign in at `/signin`. Clients can review viewing requests in `/account`.
+- Open `/owners` to submit a property for sale or rent. Owners can track review status, read agent feedback, and open their published listings from the dashboard.
+- Sign in at `/admin` to review owner submissions, provide feedback, and manage enquiries and viewing requests. Enquiries can be marked new, in progress, or resolved.
+- Confirm a viewing or propose a different time from the admin dashboard. Clients can accept or suggest another time in **My Requests**. Viewing times use South African Standard Time (SAST).
 - Use `/admin/listings` to create a listing or convert an owner submission into a draft. Upload up to eight JPEG, PNG, or WebP photos (2 MB each), choose a cover photo, and publish, archive, or mark the listing sold or let. Sold and let listings stay accessible by direct link. Drafts and archived listings are visible to admins.
 
 ## Booking emails

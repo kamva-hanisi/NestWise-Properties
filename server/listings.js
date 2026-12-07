@@ -77,7 +77,7 @@ export function prepareListing(input, current, ownerPosts) {
   }
 
   const ownerPostId = current ? current.ownerPostId : input.ownerPostId ?? null;
-  if (!current && ownerPostId !== null && !ownerPosts.some((post) => post.id === ownerPostId)) {
+  if (!current && ownerPostId !== null && !ownerPosts.some((post) => post.id === ownerPostId && post.status !== "Declined")) {
     throw new RequestError(404, "The owner submission is no longer available.");
   }
 

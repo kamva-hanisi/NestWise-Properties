@@ -19,7 +19,9 @@ const request = async (path, options) => {
   });
 
   if (!response.ok) {
-    throw new Error(data.message || "Something went wrong.");
+    const error = new Error(data.message || "Something went wrong.");
+    error.status = response.status;
+    throw error;
   }
 
   return data;
@@ -69,9 +71,10 @@ export const signIn = (payload) =>
     body: JSON.stringify(payload)
   });
 
-export const getMe = () =>
+export const getMe = (signal) =>
   request("/auth/me", {
-    headers: authHeaders()
+    headers: authHeaders(),
+    signal
   });
 
 export const updateProfile = (payload) =>
@@ -106,9 +109,10 @@ export const getBookings = () =>
     headers: authHeaders()
   });
 
-export const getOwnerPosts = () =>
+export const getOwnerPosts = (signal) =>
   request("/owner-posts", {
-    headers: authHeaders()
+    headers: authHeaders(),
+    signal
   });
 
 export const createOwnerPost = (payload) =>
@@ -122,6 +126,20 @@ export const getAdminDashboard = () =>
   request("/admin/dashboard", {
     headers: authHeaders()
   });
+
+export const updateAdminOwnerPost = (id, change) =>
+  request(`/admin/owner-posts/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(change)
+  }).then(({ post }) => post);
+
+export const updateAdminInquiry = (id, change) =>
+  request(`/admin/inquiries/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(change)
+  }).then(({ inquiry }) => inquiry);
 
 export const updateBookingStatus = (id, change) =>
   request(`/admin/bookings/${id}`, {

@@ -15,6 +15,7 @@ import Buy from "./pages/Buy.jsx";
 import BuyApartments from "./pages/BuyApartments.jsx";
 import BuyHouses from "./pages/BuyHouses.jsx";
 import OwnerPost from "./pages/OwnerPost.jsx";
+import Owners from "./pages/Owners.jsx";
 import Properties from "./pages/Properties.jsx";
 import PropertyDetails from "./pages/PropertyDetails.jsx";
 import Rent from "./pages/Rent.jsx";
@@ -41,6 +42,7 @@ function App() {
         <Route path="rent" element={<Rent />} />
         <Route path="rent/houses" element={<RentHouses />} />
         <Route path="rent/apartments" element={<RentApartments />} />
+        <Route path="owners" element={<Owners />} />
         <Route path="post/sell" element={<OwnerPost key="sell" goal="sell" />} />
         <Route path="post/rent" element={<OwnerPost key="rent-out" goal="rent-out" />} />
         <Route path="services" element={<Services />} />

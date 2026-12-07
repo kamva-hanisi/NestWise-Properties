@@ -17,6 +17,7 @@ function ContactForm({ properties = [], selectedProperty }) {
   });
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -27,6 +28,7 @@ function ContactForm({ properties = [], selectedProperty }) {
     event.preventDefault();
     setNotice("");
     setError("");
+    setSending(true);
 
     try {
       const data = await createInquiry(form);
@@ -34,6 +36,8 @@ function ContactForm({ properties = [], selectedProperty }) {
       setForm(emptyForm);
     } catch (apiError) {
       setError(apiError.message);
+    } finally {
+      setSending(false);
     }
   };
 
@@ -41,15 +45,15 @@ function ContactForm({ properties = [], selectedProperty }) {
     <form className="contact-form" onSubmit={handleSubmit}>
       <label>
         <span>Name</span>
-        <input name="name" value={form.name} onChange={handleChange} required />
+        <input name="name" autoComplete="name" maxLength={120} value={form.name} onChange={handleChange} required />
       </label>
       <label>
         <span>Email</span>
-        <input name="email" type="email" value={form.email} onChange={handleChange} required />
+        <input name="email" type="email" autoComplete="email" maxLength={190} value={form.email} onChange={handleChange} required />
       </label>
       <label>
         <span>Phone</span>
-        <input name="phone" value={form.phone} onChange={handleChange} />
+        <input name="phone" type="tel" autoComplete="tel" maxLength={40} value={form.phone} onChange={handleChange} />
       </label>
       <label>
         <span>Property</span>
@@ -69,14 +73,15 @@ function ContactForm({ properties = [], selectedProperty }) {
           value={form.message}
           onChange={handleChange}
           placeholder="Tell us what you are looking for"
+          maxLength={4000}
           required
         />
       </label>
-      <button className="button button-primary" type="submit">
-        Send Inquiry
+      <button className="button button-primary" type="submit" disabled={sending}>
+        {sending ? "Sending…" : "Send enquiry"}
       </button>
-      {notice && <p className="alert alert-success">{notice}</p>}
-      {error && <p className="alert alert-error">{error}</p>}
+      {notice && <p className="alert alert-success" role="status">{notice}</p>}
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
     </form>
   );
 }

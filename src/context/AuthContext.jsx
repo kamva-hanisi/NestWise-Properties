@@ -20,17 +20,22 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!token) return;
 
-    getMe()
+    const controller = new AbortController();
+    getMe(controller.signal)
       .then((data) => {
+        if (controller.signal.aborted) return;
         setUser(data.user);
         localStorage.setItem(USER_KEY, JSON.stringify(data.user));
       })
-      .catch(() => {
+      .catch((error) => {
+        if (controller.signal.aborted || error.status !== 401) return;
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(USER_KEY);
         setToken("");
         setUser(null);
       });
+
+    return () => controller.abort();
   }, [token]);
 
   const saveSession = (data) => {

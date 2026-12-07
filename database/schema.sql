@@ -133,6 +133,9 @@ CREATE TABLE IF NOT EXISTS property_photos (
   content BYTEA NOT NULL
 );
 
+ALTER TABLE owner_posts ADD COLUMN IF NOT EXISTS review_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE owner_posts ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+
 CREATE INDEX IF NOT EXISTS properties_location_index ON properties (location);
 CREATE INDEX IF NOT EXISTS properties_type_status_index ON properties (type, status);
 CREATE INDEX IF NOT EXISTS properties_price_index ON properties (price);

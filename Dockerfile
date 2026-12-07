@@ -6,6 +6,7 @@ RUN npm ci --no-audit --no-fund
 
 COPY index.html vite.config.js ./
 COPY src ./src
+COPY shared ./shared
 COPY public ./public
 RUN npm run build
 
@@ -19,6 +20,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/dist ./dist
 COPY server ./server
+COPY shared ./shared
 COPY database/schema.sql ./database/schema.sql
 
 USER node

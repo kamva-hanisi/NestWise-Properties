@@ -8,6 +8,7 @@ function OwnerPost({ goal }) {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     listingGoal: goal,
     propertyType: "House",
@@ -34,12 +35,15 @@ function OwnerPost({ goal }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
+    setSubmitting(true);
 
     try {
       await createOwnerPost(form);
-      navigate("/account");
+      navigate("/owners", { state: { submitted: true }, replace: true });
     } catch (apiError) {
       setError(apiError.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -47,11 +51,11 @@ function OwnerPost({ goal }) {
     <section className="section container page-section">
       <SectionHeader
         eyebrow={isRent ? "Rent Out Property" : "Sell Property"}
-        title={isRent ? "Let NestWise rent out your property" : "Let NestWise sell your property"}
-        text="Post your property details and the company will follow up with you."
+        title={isRent ? "Submit a rental property" : "Submit a property for sale"}
+        text="Share your property details with a NestWise agent for review."
       />
 
-      {error && <p className="alert alert-error">{error}</p>}
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
 
       <form className="request-form" onSubmit={handleSubmit}>
         <div className="detail-panel settings-form">
@@ -70,6 +74,7 @@ function OwnerPost({ goal }) {
               name="title"
               value={form.title}
               onChange={handleChange}
+              maxLength={180}
               placeholder="Modern family house"
               required
             />
@@ -80,14 +85,19 @@ function OwnerPost({ goal }) {
               name="location"
               value={form.location}
               onChange={handleChange}
-              placeholder="City, country"
+              maxLength={180}
+              placeholder="Suburb, city or province"
               required
             />
           </label>
           <label>
-            <span>{isRent ? "Expected Monthly Rent" : "Expected Selling Price"}</span>
+            <span>{isRent ? "Expected monthly rent (R)" : "Expected selling price (R)"}</span>
             <input
               name="expectedPrice"
+              type="number"
+              min="0.01"
+              max="9999999999.99"
+              step="0.01"
               value={form.expectedPrice}
               onChange={handleChange}
               required
@@ -99,11 +109,11 @@ function OwnerPost({ goal }) {
           <h2>More Information</h2>
           <label>
             <span>Bedrooms</span>
-            <input name="bedrooms" value={form.bedrooms} onChange={handleChange} />
+            <input name="bedrooms" type="number" min="0" max="9999" step="1" value={form.bedrooms} onChange={handleChange} />
           </label>
           <label>
             <span>Bathrooms</span>
-            <input name="bathrooms" value={form.bathrooms} onChange={handleChange} />
+            <input name="bathrooms" type="number" min="0" max="9999" step="1" value={form.bathrooms} onChange={handleChange} />
           </label>
           <label>
             <span>Contact Preference</span>
@@ -123,17 +133,18 @@ function OwnerPost({ goal }) {
               name="ownerNotes"
               value={form.ownerNotes}
               onChange={handleChange}
+              maxLength={4000}
               placeholder="Tell NestWise about the condition, availability, and special features."
             />
           </label>
         </div>
 
         <div className="request-actions">
-          <Link className="button button-ghost" to="/account">
+          <Link className="button button-ghost" to="/owners">
             Cancel
           </Link>
-          <button className="button button-primary" type="submit">
-            Submit Property
+          <button className="button button-secondary" type="submit" disabled={submitting}>
+            {submitting ? "Submitting…" : "Submit property"}
           </button>
         </div>
       </form>

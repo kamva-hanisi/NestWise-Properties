@@ -1,168 +1,80 @@
 import { useState } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 
-const initialForm = {
-  name: "",
-  email: "",
-  phone: "",
-  password: "",
-  preferences: {
-    emailUpdates: true,
-    smsUpdates: false,
-    preferredMarket: "buy",
-    preferredProvince: ""
-  }
-};
+const initialForm = { name: "", email: "", phone: "", password: "" };
 
 function AuthPage({ mode }) {
   const [form, setForm] = useState(initialForm);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const { isAuthenticated, login, register } = useAuth();
-  const navigate = useNavigate();
+  const { isAuthenticated, user, login, register } = useAuth();
   const { state } = useLocation();
-  const next = typeof state?.next === "string" && /^\/(properties\/\d+|post\/(sell|rent))$/.test(state.next)
-    ? state.next : "/account";
+  const next = typeof state?.next === "string" && /^\/(account|owners|properties\/\d+|post\/(sell|rent))$/.test(state.next)
+    ? state.next
+    : user?.role === "admin" ? "/admin" : "/account";
   const isSignup = mode === "signup";
 
-  if (isAuthenticated) {
-    return <Navigate to={next} replace />;
+  if (isAuthenticated) return <Navigate to={next} replace />;
+
+  function change(event) {
+    const { name, value } = event.target;
+    setForm((current) => ({ ...current, [name]: value }));
   }
 
-  const handleChange = (event) => {
-    const { name, value, type, checked } = event.target;
-
-    if (name.startsWith("preferences.")) {
-      const key = name.replace("preferences.", "");
-      setForm((current) => ({
-        ...current,
-        preferences: {
-          ...current.preferences,
-          [key]: type === "checkbox" ? checked : value
-        }
-      }));
-      return;
-    }
-
-    setForm((current) => ({ ...current, [name]: value }));
-  };
-
-  const handleSubmit = async (event) => {
+  async function submit(event) {
     event.preventDefault();
     setError("");
     setSubmitting(true);
-
     try {
-      if (isSignup) {
-        await register(form);
-      } else {
-        await login({ email: form.email, password: form.password });
-      }
-
-      navigate(next, { replace: true });
-    } catch (apiError) {
-      setError(apiError.message);
-    } finally {
+      if (isSignup) await register(form);
+      else await login({ email: form.email, password: form.password });
+    } catch (failure) {
+      setError(failure.message);
       setSubmitting(false);
     }
-  };
+  }
 
   return (
-    <section className="section container auth-page">
-      <div className="auth-card">
-        <p className="eyebrow">Client Account</p>
-        <h1>{isSignup ? "Create your NestWise account" : "Sign in to NestWise"}</h1>
-        <p>
-          {isSignup
-            ? "Create an account to book viewings, rent homes, and request to buy properties."
-            : "Access your bookings and send buy or rent requests as a registered client."}
-        </p>
-        <form className="auth-form" onSubmit={handleSubmit}>
+    <section className="section container client-auth-page">
+      <div className="client-auth-image" aria-hidden="true" />
+      <div className="auth-card client-auth-card">
+        <h1>{isSignup ? "Create your account" : "Sign in to NestWise"}</h1>
+        <p>{isSignup
+          ? "Book viewings and submit properties to sell or rent out."
+          : "Pick up where you left off with your viewings and property submissions."}</p>
+        <form className="auth-form" onSubmit={submit}>
           {isSignup && (
-            <>
-              <label>
-                <span>Full Name</span>
-                <input name="name" value={form.name} onChange={handleChange} required />
-              </label>
-              <label>
-                <span>Phone</span>
-                <input name="phone" value={form.phone} onChange={handleChange} />
-              </label>
-              <label>
-                <span>Preferred Market</span>
-                <select
-                  name="preferences.preferredMarket"
-                  value={form.preferences.preferredMarket}
-                  onChange={handleChange}
-                >
-                  <option value="buy">Buying</option>
-                  <option value="rent">Renting</option>
-                  <option value="both">Both</option>
-                </select>
-              </label>
-              <label>
-                <span>Preferred Province</span>
-                <input
-                  name="preferences.preferredProvince"
-                  value={form.preferences.preferredProvince}
-                  onChange={handleChange}
-                  placeholder="Eastern Cape"
-                />
-              </label>
-              <div className="signup-checks">
-                <label className="setting-check">
-                  <input
-                    name="preferences.emailUpdates"
-                    type="checkbox"
-                    checked={form.preferences.emailUpdates}
-                    onChange={handleChange}
-                  />
-                  <span>Email updates</span>
-                </label>
-                <label className="setting-check">
-                  <input
-                    name="preferences.smsUpdates"
-                    type="checkbox"
-                    checked={form.preferences.smsUpdates}
-                    onChange={handleChange}
-                  />
-                  <span>SMS updates</span>
-                </label>
-              </div>
-            </>
+            <label>
+              <span>Full name</span>
+              <input name="name" autoComplete="name" value={form.name} onChange={change} maxLength={120} required />
+            </label>
           )}
           <label>
-            <span>Email</span>
-            <input
-              name="email"
-              type="email"
-              value={form.email}
-              onChange={handleChange}
-              required
-            />
+            <span>Email address</span>
+            <input name="email" type="email" autoComplete="username" value={form.email} onChange={change} maxLength={190} required />
           </label>
+          {isSignup && (
+            <label>
+              <span>Phone number (optional)</span>
+              <input name="phone" type="tel" autoComplete="tel" value={form.phone} onChange={change} maxLength={40} />
+            </label>
+          )}
           <label>
             <span>Password</span>
-            <input
-              name="password"
-              type="password"
-              value={form.password}
-              onChange={handleChange}
-              required
-            />
+            <input name="password" type="password" autoComplete={isSignup ? "new-password" : "current-password"}
+              value={form.password} onChange={change} minLength={isSignup ? 6 : undefined}
+              aria-describedby={isSignup ? "signup-password-hint" : undefined} required />
+            {isSignup && <small id="signup-password-hint">Use at least 6 characters.</small>}
           </label>
-          <button className="button button-primary" type="submit" disabled={submitting}>
-            {submitting ? "Please wait…" : isSignup ? "Create Account" : "Sign In"}
+          {error && <p className="alert alert-error" role="alert">{error}</p>}
+          <button className="button button-secondary" type="submit" disabled={submitting}>
+            {submitting ? "Please wait…" : isSignup ? "Create account" : "Sign in"}
           </button>
-          {error && <p className="alert alert-error">{error}</p>}
         </form>
-
         <p className="auth-switch">
           {isSignup ? "Already have an account?" : "Need an account?"}{" "}
-          <Link to={isSignup ? "/signin" : "/signup"} state={state}>
-            {isSignup ? "Sign in" : "Sign up"}
-          </Link>
+          <Link to={isSignup ? "/signin" : "/signup"} state={state}>{isSignup ? "Sign in" : "Sign up"}</Link>
         </p>
       </div>
     </section>

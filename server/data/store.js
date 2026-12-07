@@ -113,6 +113,8 @@ const mapOwnerPost = (row) => ({
   ownerNotes: row.owner_notes || "",
   contactPreference: row.contact_preference || "phone",
   status: row.status,
+  reviewNote: row.review_note || "",
+  reviewedAt: toIso(row.reviewed_at),
   createdAt: toIso(row.created_at)
 });
 
@@ -259,7 +261,7 @@ async function writeStore(data, connection) {
 
   await insertRows(connection, "owner_posts", `id, user_id, listing_goal, property_type, title, location,
       expected_price, bedrooms, bathrooms, owner_notes, contact_preference,
-      status, created_at`, (data.ownerPosts || []).map((post) => [
+      status, created_at, review_note, reviewed_at`, (data.ownerPosts || []).map((post) => [
     post.id,
     post.userId,
     post.listingGoal,
@@ -272,7 +274,9 @@ async function writeStore(data, connection) {
     post.ownerNotes || "",
     post.contactPreference || "phone",
     post.status || "New owner request",
-    toSqlDate(post.createdAt)
+    toSqlDate(post.createdAt),
+    post.reviewNote || "",
+    toSqlDate(post.reviewedAt)
   ]));
 
   return data;
@@ -334,9 +338,9 @@ export const saveListing = (id, input) => transaction(async (connection) => {
   }
 
   const { rows: ownerPosts } = !id && Number.isSafeInteger(input?.ownerPostId) && input.ownerPostId > 0
-    ? await connection.query("SELECT id FROM owner_posts WHERE id = $1", [input.ownerPostId])
+    ? await connection.query("SELECT id, status FROM owner_posts WHERE id = $1", [input.ownerPostId])
     : { rows: [] };
-  const { listing, uploads } = prepareListing(input, current, ownerPosts.map((post) => ({ id: Number(post.id) })));
+  const { listing, uploads } = prepareListing(input, current, ownerPosts.map((post) => ({ ...post, id: Number(post.id) })));
   const propertyId = id || randomInt(1_000_000, 2 ** 48 - 1);
   await writeListing(connection, propertyId, listing, uploads, current);
 

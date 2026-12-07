@@ -7,6 +7,7 @@ import { fileURLToPath } from "url";
 import { maxListingPhotos, maxPhotoBytes, publicListing, RequestError } from "./listings.js";
 import { adminBookingChange, clientViewingChange, requestedViewing } from "./viewings.js";
 import { sendBookingEmail } from "./bookingEmail.js";
+import { inquiryStatuses, ownerSubmissionStatuses } from "../shared/propertyWorkflow.js";
 
 const demo = process.argv.includes("--demo");
 const { initialize, readAgents, readProperties, readStore, updateStore, saveListing, readListingPhoto } = demo
@@ -52,6 +53,22 @@ function ownerListing(post, properties) {
 }
 
 const normalize = (value = "") => String(value).trim().toLowerCase();
+
+function requestText(value, label, length, required = false) {
+  const cleaned = typeof value === "string" ? value.trim() : "";
+  if ((value != null && typeof value !== "string") || (required && !cleaned) || cleaned.length > length) {
+    throw new RequestError(400, `Enter ${label.toLowerCase()} using up to ${length} characters.`);
+  }
+  return cleaned;
+}
+
+function requestEmail(value) {
+  const email = normalize(requestText(value, "Email address", 190, true));
+  if (!/^[^\s@<>,;]+@[^\s@<>,;]+$/.test(email)) {
+    throw new RequestError(400, "Enter a valid email address.");
+  }
+  return email;
+}
 
 const hashPassword = (password, salt = crypto.randomBytes(16).toString("hex")) => {
   const hash = crypto.pbkdf2Sync(password, salt, 120000, 64, "sha512").toString("hex");
@@ -197,41 +214,33 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.post("/api/auth/signup", asyncRoute(async (req, res) => {
-  const { name, email, phone, password, preferences } = req.body;
-  const cleanEmail = normalize(email);
-  const data = await readStore();
+  const { name, email, phone, password, preferences } = req.body || {};
+  const cleanName = requestText(name, "Your name", 120, true);
+  const cleanEmail = requestEmail(email);
+  const cleanPhone = requestText(phone, "Your phone number", 40);
 
-  if (!name || !cleanEmail || !password) {
-    return res.status(400).json({
-      message: "Please provide your name, email, and password."
-    });
-  }
-
-  if (password.length < 6) {
+  if (typeof password !== "string" || password.length < 6) {
     return res.status(400).json({
       message: "Password must be at least 6 characters."
     });
   }
 
-  const exists = data.users.some((user) => normalize(user.email) === cleanEmail);
-
-  if (exists) {
-    return res.status(409).json({ message: "An account with this email already exists." });
-  }
-
   const user = {
-    id: Date.now(),
-    name,
+    id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
+    name: cleanName,
     email: cleanEmail,
-    phone: phone || "",
+    phone: cleanPhone,
     passwordHash: hashPassword(password),
     role: "client",
-    preferences: normalizePreferences(preferences),
+    preferences: normalizePreferences(preferences || {}),
     createdAt: new Date().toISOString()
   };
   const token = signToken(user);
 
   await updateStore((store) => {
+    if (store.users.some((account) => normalize(account.email) === cleanEmail)) {
+      throw new RequestError(409, "An account with this email already exists.");
+    }
     store.users.push(user);
     return store;
   });
@@ -244,11 +253,11 @@ app.post("/api/auth/signup", asyncRoute(async (req, res) => {
 }));
 
 app.post("/api/auth/signin", asyncRoute(async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password } = req.body || {};
   const data = await readStore();
   const user = data.users.find((item) => normalize(item.email) === normalize(email));
 
-  if (!user || !verifyPassword(password, user.passwordHash)) {
+  if (!user || typeof password !== "string" || !verifyPassword(password, user.passwordHash)) {
     return res.status(401).json({ message: "Invalid email or password." });
   }
 
@@ -302,7 +311,42 @@ app.get("/api/admin/dashboard", requireAdmin, asyncRoute(async (_req, res) => {
 
 app.get("/api/admin/listings", requireAdmin, asyncRoute(async (_req, res) => {
   const [listings, data] = await Promise.all([readProperties(), readStore()]);
-  res.json({ listings, ownerPosts: (data.ownerPosts || []).filter((post) => !ownerListing(post, listings)) });
+  res.json({
+    listings,
+    ownerPosts: (data.ownerPosts || []).filter((post) => post.status !== "Declined" && !ownerListing(post, listings))
+  });
+}));
+
+app.patch("/api/admin/owner-posts/:id", requireAdmin, asyncRoute(async (req, res) => {
+  const { status, reviewNote } = req.body || {};
+  if (!ownerSubmissionStatuses.includes(status)) throw new RequestError(400, "Choose a valid submission status.");
+  const note = reviewNote === undefined ? undefined : requestText(reviewNote, "Owner feedback", 2000);
+  let post;
+
+  await updateStore(async (data, connection) => {
+    post = (data.ownerPosts || []).find((entry) => entry.id === Number(req.params.id));
+    if (!post) throw new RequestError(404, "Owner submission not found.");
+    if (status === "Declined" && ownerListing(post, await readProperties(connection))) {
+      throw new RequestError(409, "Update the linked listing from the listing manager.");
+    }
+    post.status = status;
+    if (note !== undefined) post.reviewNote = note;
+    post.reviewedAt = new Date().toISOString();
+  });
+  res.json({ post });
+}));
+
+app.patch("/api/admin/inquiries/:id", requireAdmin, asyncRoute(async (req, res) => {
+  const { status } = req.body || {};
+  if (!inquiryStatuses.includes(status)) throw new RequestError(400, "Choose a valid enquiry status.");
+  let inquiry;
+
+  await updateStore((data) => {
+    inquiry = data.inquiries.find((entry) => entry.id === Number(req.params.id));
+    if (!inquiry) throw new RequestError(404, "Enquiry not found.");
+    inquiry.status = status;
+  });
+  res.json({ inquiry });
 }));
 
 app.post("/api/admin/listings", requireAdmin, listingJson, asyncRoute(async (req, res) => {
@@ -528,27 +572,36 @@ app.post("/api/owner-posts", requireAuth, asyncRoute(async (req, res) => {
     bathrooms,
     ownerNotes,
     contactPreference
-  } = req.body;
+  } = req.body || {};
 
-  if (!listingGoal || !propertyType || !title || !location || !expectedPrice) {
-    return res.status(400).json({
-      message: "Please provide listing goal, property type, title, location, and expected price."
-    });
+  if (!["sell", "rent-out"].includes(listingGoal) || !["House", "Apartment", "Townhouse"].includes(propertyType)) {
+    throw new RequestError(400, "Choose a listing goal and property type.");
+  }
+  const price = typeof expectedPrice === "number" || typeof expectedPrice === "string" ? String(expectedPrice).trim() : "";
+  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(price) || Number(price) <= 0) {
+    throw new RequestError(400, "Enter a positive asking price in rand with up to two decimal places.");
+  }
+  const [beds, baths] = [bedrooms, bathrooms].map((count) => String(count ?? "").trim());
+  if ([beds, baths].some((count) => !/^\d{0,4}$/.test(count))) {
+    throw new RequestError(400, "Enter whole numbers for bedrooms and bathrooms.");
+  }
+  if (contactPreference && !["phone", "email", "both"].includes(contactPreference)) {
+    throw new RequestError(400, "Choose how an agent should contact you.");
   }
 
   const post = {
-    id: Date.now(),
+    id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
     userId: req.user.id,
     listingGoal,
     propertyType,
-    title,
-    location,
-    expectedPrice,
-    bedrooms: bedrooms || "",
-    bathrooms: bathrooms || "",
-    ownerNotes: ownerNotes || "",
+    title: requestText(title, "A property title", 180, true),
+    location: requestText(location, "A location", 180, true),
+    expectedPrice: price,
+    bedrooms: beds,
+    bathrooms: baths,
+    ownerNotes: requestText(ownerNotes, "Property notes", 4000),
     contactPreference: contactPreference || "phone",
-    status: "New owner request",
+    status: ownerSubmissionStatuses[0],
     createdAt: new Date().toISOString()
   };
 
@@ -659,26 +712,27 @@ app.get("/api/about", asyncRoute(async (_req, res) => {
 }));
 
 app.post("/api/inquiries", asyncRoute(async (req, res) => {
-  const { name, email, phone, message, propertyId } = req.body;
-
-  if (!name || !email || !message) {
-    return res.status(400).json({
-      message: "Please provide your name, email, and message."
-    });
+  const { name, email, phone, message, propertyId } = req.body || {};
+  const listingId = propertyId ? Number(propertyId) : null;
+  if (listingId !== null && (!Number.isSafeInteger(listingId) || listingId <= 0)) {
+    throw new RequestError(400, "Choose a valid property.");
   }
 
   const inquiry = {
-    id: Date.now(),
-    name,
-    email: normalize(email),
-    phone: phone || "",
-    message,
-    propertyId: propertyId || null,
-    status: "New",
+    id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
+    name: requestText(name, "Your name", 120, true),
+    email: requestEmail(email),
+    phone: requestText(phone, "Your phone number", 40),
+    message: requestText(message, "A message", 4000, true),
+    propertyId: listingId,
+    status: inquiryStatuses[0],
     createdAt: new Date().toISOString()
   };
 
-  await updateStore((data) => {
+  await updateStore(async (data, connection) => {
+    if (listingId !== null && !(await readProperties(connection)).some((property) => property.id === listingId && publicListing(property))) {
+      throw new RequestError(404, "Property not found.");
+    }
     data.inquiries.push(inquiry);
     return data;
   });

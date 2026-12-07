@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import SectionHeader from "../components/SectionHeader.jsx";
+import OwnerSubmissions from "../components/OwnerSubmissions.jsx";
 import ViewingProposal from "../components/ViewingProposal.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { getBookings, getOwnerPosts } from "../services/api.js";
+import { getBookings } from "../services/api.js";
 import { formatViewingSlot } from "../services/viewingDates.js";
 
 const timeAgo = (value) => {
@@ -36,7 +37,6 @@ const marketLabel = {
 function Account() {
   const { isAuthenticated, user } = useAuth();
   const [bookings, setBookings] = useState([]);
-  const [ownerPosts, setOwnerPosts] = useState([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -44,9 +44,6 @@ function Account() {
 
     getBookings()
       .then((data) => setBookings(data.bookings))
-      .catch((apiError) => setError(apiError.message));
-    getOwnerPosts()
-      .then((data) => setOwnerPosts(data.posts))
       .catch((apiError) => setError(apiError.message));
   }, [isAuthenticated]);
 
@@ -113,7 +110,7 @@ function Account() {
               Settings
             </Link>
             <Link className="button button-primary" to="/post/sell">
-              Sell My Property
+              Sell my property
             </Link>
             <Link className="button button-ghost" to="/post/rent">
               Rent Out My Property
@@ -152,23 +149,9 @@ function Account() {
         </div>
 
         <div className="detail-panel">
-          <h2>My Property Posts</h2>
-          {!ownerPosts.length ? (
-            <p className="status">You have not posted a property for NestWise yet.</p>
-          ) : (
-            <div className="booking-list">
-              {ownerPosts.map((post) => (
-                <article key={post.id}>
-                  <strong>{post.title}</strong>
-                  <span>{post.listingGoal === "rent-out" ? "Rent out" : "Sell"}</span>
-                  <p>{post.listing ? `Listing status: ${post.listing.state}` : post.status}</p>
-                  {post.listing?.state === "published" && <Link className="text-link" to={`/properties/${post.listing.id}`}>View listing</Link>}
-                  <p>{post.location}</p>
-                  <p>Expected: {post.expectedPrice}</p>
-                </article>
-              ))}
-            </div>
-          )}
+          <h2>My property submissions</h2>
+          <OwnerSubmissions key={user.id} limit={2} />
+          <Link className="text-link" to="/owners">Open owner dashboard</Link>
         </div>
       </div>
     </section>
