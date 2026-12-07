@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import SectionHeader from "../components/SectionHeader.jsx";
+import ViewingProposal from "../components/ViewingProposal.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { getBookings, getOwnerPosts } from "../services/api.js";
+import { formatViewingSlot } from "../services/viewingDates.js";
 
 const timeAgo = (value) => {
   if (!value) return "Never";
@@ -19,7 +21,7 @@ const timeAgo = (value) => {
 };
 
 const statusClass = (status = "") =>
-  status.toLowerCase().includes("approved")
+  ["Approved", "Viewing scheduled", "Completed"].includes(status)
     ? "approved"
     : status.toLowerCase().includes("declined")
       ? "declined"
@@ -133,7 +135,14 @@ function Account() {
                   <p className={`request-status ${statusClass(booking.status)}`}>
                     {booking.status}
                   </p>
-                  <p>{booking.viewingDate ? `Preferred date: ${booking.viewingDate}` : "No date selected"}</p>
+                  <p>{booking.viewingDate ? `Preferred date: ${booking.viewingDate}${booking.viewing?.preferredTime ? ` at ${booking.viewing.preferredTime} (SAST)` : ""}` : "No date selected"}</p>
+                  {booking.viewing?.slot && <p>{booking.status === "Alternative proposed" ? "Proposed viewing" : "Viewing"}: {formatViewingSlot(booking.viewing.slot)}</p>}
+                  {booking.viewing?.note && <p>{booking.viewing.note}</p>}
+                  {booking.status === "Alternative proposed" && (
+                    <ViewingProposal booking={booking} key={booking.viewing?.revision} onUpdated={(updated) => {
+                      setBookings((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+                    }} />
+                  )}
                   {booking.personalDetails?.phone && <p>Phone: {booking.personalDetails.phone}</p>}
                   <p>Submitted: {timeAgo(booking.createdAt)}</p>
                 </article>
@@ -152,7 +161,8 @@ function Account() {
                 <article key={post.id}>
                   <strong>{post.title}</strong>
                   <span>{post.listingGoal === "rent-out" ? "Rent out" : "Sell"}</span>
-                  <p>{post.status}</p>
+                  <p>{post.listing ? `Listing status: ${post.listing.state}` : post.status}</p>
+                  {post.listing?.state === "published" && <Link className="text-link" to={`/properties/${post.listing.id}`}>View listing</Link>}
                   <p>{post.location}</p>
                   <p>Expected: {post.expectedPrice}</p>
                 </article>

@@ -1,5 +1,17 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
 
+export function listingPhotoUrl(path) {
+  return path.startsWith("/api/listing-photos/") ? `${API_BASE}${path.slice(4)}` : path;
+}
+
+function withListingPhotos(property) {
+  return {
+    ...property,
+    image: listingPhotoUrl(property.image || "") || "/images/house.png",
+    photos: (property.photos || []).map(listingPhotoUrl)
+  };
+}
+
 const request = async (path, options) => {
   const response = await fetch(`${API_BASE}${path}`, options);
   const data = await response.json().catch(() => {
@@ -27,10 +39,12 @@ export const getProperties = (filters = {}, signal) => {
   });
 
   const query = params.toString();
-  return request(`/properties${query ? `?${query}` : ""}`, { signal });
+  return request(`/properties${query ? `?${query}` : ""}`, { signal })
+    .then((data) => ({ ...data, properties: data.properties.map(withListingPhotos) }));
 };
 
-export const getProperty = (id, signal) => request(`/properties/${encodeURIComponent(id)}`, { signal });
+export const getProperty = (id, signal) =>
+  request(`/properties/${encodeURIComponent(id)}`, { signal }).then(withListingPhotos);
 
 export const getAbout = () => request("/about");
 
@@ -109,12 +123,41 @@ export const getAdminDashboard = () =>
     headers: authHeaders()
   });
 
-export const updateBookingStatus = (id, status) =>
+export const updateBookingStatus = (id, change) =>
   request(`/admin/bookings/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify({ status })
+    body: JSON.stringify(change)
   });
+
+export const replyToViewing = (id, change) =>
+  request(`/bookings/${id}/viewing`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(change)
+  });
+
+export const retryBookingEmail = (id) =>
+  request(`/admin/bookings/${id}/email`, { method: "POST", headers: authHeaders() });
+
+export const getAdminListings = (signal) =>
+  request("/admin/listings", { headers: authHeaders(), signal });
+
+export const saveAdminListing = (id, listing) =>
+  request(id ? `/admin/listings/${id}` : "/admin/listings", {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(listing)
+  });
+
+export async function getAdminListingPhoto(path, signal) {
+  const photoId = path.split("/").pop();
+  const response = await fetch(`${API_BASE}/admin/listing-photos/${encodeURIComponent(photoId)}`, {
+    headers: authHeaders(), signal
+  });
+  if (!response.ok) throw new Error("Could not load the listing photo.");
+  return response.blob();
+}
 
 export const deleteAdminClient = (id) =>
   request(`/admin/clients/${id}`, {

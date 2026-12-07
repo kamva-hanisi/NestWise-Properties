@@ -4,6 +4,7 @@ import BookingForm from "../components/BookingForm.jsx";
 import CompareButton from "../components/CompareButton.jsx";
 import ContactForm from "../components/ContactForm.jsx";
 import Icon from "../components/Icon.jsx";
+import ListingGallery from "../components/ListingGallery.jsx";
 import PropertyGrid from "../components/PropertyGrid.jsx";
 import { useFavorites } from "../hooks/useFavorites.js";
 import { useProperties } from "../hooks/useProperties.js";
@@ -57,6 +58,8 @@ function Listing({ id }) {
     .filter((item) => item.id !== property.id && item.status === property.status)
     .sort((a, b) => Number(b.type === property.type) - Number(a.type === property.type))
     .slice(0, 3);
+  const available = property.state === "published";
+  const availability = available ? property.status : property.state === "sold" ? "Sold" : "Let";
 
   return (
     <section className="section container detail-page">
@@ -67,10 +70,10 @@ function Listing({ id }) {
       </nav>
 
       <div className="listing-hero">
-        <img src={property.image} alt={property.title} />
+        <ListingGallery property={property} />
         <div className="listing-summary">
           <div className="listing-summary-top">
-            <span className="listing-badge">{property.status}</span>
+            <span className="listing-badge">{availability}</span>
             <span>{property.type}</span>
           </div>
           <h1>{property.title}</h1>
@@ -79,7 +82,7 @@ function Listing({ id }) {
             <strong>{property.formattedPrice}</strong>
             {property.status === "For Rent" && <span> / month</span>}
           </p>
-          <a className="button button-secondary listing-viewing" href="#viewing">Request a viewing <Icon name="arrow" /></a>
+          {available && <a className="button button-secondary listing-viewing" href="#viewing">Request a viewing <Icon name="arrow" /></a>}
           <div className="listing-actions">
             <button className="compare-button save-toggle" type="button" aria-pressed={isFavorite(property.id)} onClick={() => toggleFavorite(property.id)}>
               <Icon name="heart" /> {isFavorite(property.id) ? "Saved" : "Save"}
@@ -95,22 +98,31 @@ function Listing({ id }) {
       <div className="listing-panels">
         <div className="detail-panel">
           <h2>Property details</h2>
+          {property.description && <p className="listing-description">{property.description}</p>}
           <dl className="listing-facts">
             {[
               ["Type", property.type], ["Bedrooms", property.beds], ["Bathrooms", property.baths],
               ["Size", property.size || "—"], ["Area", property.area || "—"]
             ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
           </dl>
+          {property.amenities?.length > 0 && (
+            <>
+              <h3>Amenities</h3>
+              <ul className="listing-amenities">{property.amenities.map((amenity) => <li key={amenity}>{amenity}</li>)}</ul>
+            </>
+          )}
         </div>
 
-        <div className="detail-panel" id="viewing">
-          <h2>Request a viewing</h2>
-          <BookingForm property={property} />
-        </div>
+        {available && (
+          <div className="detail-panel" id="viewing">
+            <h2>Request a viewing</h2>
+            <BookingForm property={property} />
+          </div>
+        )}
 
         <div className="detail-panel listing-inquiry">
           <h2>Contact an agent</h2>
-          <ContactForm properties={[property]} selectedProperty={property} />
+          <ContactForm properties={available ? [property] : []} selectedProperty={available ? property : undefined} />
         </div>
       </div>
 

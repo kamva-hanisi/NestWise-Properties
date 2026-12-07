@@ -8,6 +8,7 @@ import Home from "./pages/Home.jsx";
 import NotFound from "./pages/NotFound.jsx";
 import Account from "./pages/Account.jsx";
 import AdminDashboard from "./pages/AdminDashboard.jsx";
+import AdminListings from "./pages/AdminListings.jsx";
 import AdminSettings from "./pages/AdminSettings.jsx";
 import AuthPage from "./pages/AuthPage.jsx";
 import Buy from "./pages/Buy.jsx";
@@ -27,6 +28,7 @@ function App() {
   return (
     <Routes>
       <Route path="admin" element={<AdminDashboard />} />
+      <Route path="admin/listings" element={<AdminListings />} />
       <Route path="admin/settings" element={<AdminSettings />} />
       <Route element={<Layout />}>
         <Route index element={<Home />} />

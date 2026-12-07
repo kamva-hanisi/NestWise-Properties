@@ -1,14 +1,21 @@
 import mysql from "mysql2/promise";
+import { createHash, randomInt } from "node:crypto";
+import { listingDefaults, photoIds, prepareListing, RequestError } from "../listings.js";
+import { ensureSchema } from "./schema.js";
 
+const database = process.env.MYSQL_DATABASE || "nestwise_properties";
 const pool = mysql.createPool({
   host: process.env.MYSQL_HOST || "127.0.0.1",
   port: Number(process.env.MYSQL_PORT || 3306),
   user: process.env.MYSQL_USER || "root",
   password: process.env.MYSQL_PASSWORD || "",
-  database: process.env.MYSQL_DATABASE || "nestwise_properties",
+  database,
+  ssl: process.env.MYSQL_TLS === "true" ? {} : undefined,
   waitForConnections: true,
   connectionLimit: 10
 });
+const storeLock = createHash("sha256").update(`nestwise:${database}`).digest("hex");
+export const initialize = () => ensureSchema(pool);
 
 const toIso = (value) => {
   if (!value) return "";
@@ -44,6 +51,7 @@ const mapBooking = (row) => ({
   propertyId: Number(row.property_id),
   action: row.action,
   viewingDate: row.viewing_date || "",
+  viewing: row.viewing_details ? JSON.parse(row.viewing_details) : {},
   message: row.message || "",
   personalDetails: {
     fullName: row.personal_full_name || "",
@@ -99,7 +107,7 @@ const mapOwnerPost = (row) => ({
   createdAt: toIso(row.created_at)
 });
 
-const mapProperty = (row) => ({
+const mapProperty = (row) => listingDefaults({
   id: Number(row.id),
   title: row.title,
   location: row.location,
@@ -113,7 +121,13 @@ const mapProperty = (row) => ({
   size: row.size || "",
   area: row.area || "",
   image: row.image || "",
-  featured: Boolean(row.featured)
+  featured: Boolean(row.featured),
+  state: row.state || "published",
+  ownerPostId: row.owner_post_id === null ? null : Number(row.owner_post_id),
+  description: row.description || "",
+  amenities: row.amenities ? JSON.parse(row.amenities) : [],
+  photos: row.photos ? JSON.parse(row.photos) : [],
+  revision: Number(row.revision || 0)
 });
 
 const mapAgent = (row) => ({
@@ -123,11 +137,11 @@ const mapAgent = (row) => ({
   image: row.image || ""
 });
 
-export const readStore = async () => {
-  const [users] = await pool.query("SELECT * FROM users ORDER BY created_at ASC");
-  const [bookings] = await pool.query("SELECT * FROM bookings ORDER BY created_at DESC");
-  const [inquiries] = await pool.query("SELECT * FROM inquiries ORDER BY created_at DESC");
-  const [ownerPosts] = await pool.query("SELECT * FROM owner_posts ORDER BY created_at DESC");
+export const readStore = async (connection = pool) => {
+  const [users] = await connection.query("SELECT * FROM users ORDER BY created_at ASC");
+  const [bookings] = await connection.query("SELECT * FROM bookings ORDER BY created_at DESC");
+  const [inquiries] = await connection.query("SELECT * FROM inquiries ORDER BY created_at DESC");
+  const [ownerPosts] = await connection.query("SELECT * FROM owner_posts ORDER BY created_at DESC");
 
   return {
     users: users.map(mapUser),
@@ -137,11 +151,31 @@ export const readStore = async () => {
   };
 };
 
-export const writeStore = async (data) => {
+async function transaction(operation) {
   const connection = await pool.getConnection();
+  let locked = false;
 
   try {
+    const [[result]] = await connection.query("SELECT GET_LOCK(?, 10) AS acquired", [storeLock]);
+    locked = result.acquired === 1;
+    if (!locked) throw new RequestError(503, "The database is busy. Please try again.");
     await connection.beginTransaction();
+    const resultData = await operation(connection);
+    await connection.commit();
+    return resultData;
+  } catch (error) {
+    if (locked) await connection.rollback();
+    throw error;
+  } finally {
+    try {
+      if (locked) await connection.query("SELECT RELEASE_LOCK(?)", [storeLock]);
+    } finally {
+      connection.release();
+    }
+  }
+}
+
+async function writeStore(data, connection) {
     await connection.query("DELETE FROM bookings");
     await connection.query("DELETE FROM inquiries");
     await connection.query("DELETE FROM owner_posts");
@@ -181,7 +215,7 @@ export const writeStore = async (data) => {
           occupation, employer, monthly_income, current_address, move_in_date,
           household_size, personal_notes, financing_method, deposit_ready,
           pre_approved, emergency_name, emergency_phone, emergency_relationship,
-          status, created_at
+          status, created_at, viewing_details
         ) VALUES ?`,
         [
           data.bookings.map((booking) => [
@@ -209,7 +243,8 @@ export const writeStore = async (data) => {
             booking.emergencyContact?.phone || "",
             booking.emergencyContact?.relationship || "",
             booking.status || "Pending agent review",
-            toSqlDate(booking.createdAt)
+            toSqlDate(booking.createdAt),
+            JSON.stringify(booking.viewing || {})
           ])
         ]
       );
@@ -262,25 +297,76 @@ export const writeStore = async (data) => {
       );
     }
 
-    await connection.commit();
     return data;
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-};
+}
 
-export const updateStore = async (updater) => {
-  const current = await readStore();
-  const next = updater(current) || current;
-  return writeStore(next);
-};
+export const updateStore = (updater) => transaction(async (connection) => {
+  const current = await readStore(connection);
+  const next = (await updater(current, connection)) || current;
+  return writeStore(next, connection);
+});
 
-export const readProperties = async () => {
-  const [rows] = await pool.query("SELECT * FROM properties ORDER BY id ASC");
+export const readProperties = async (connection = pool) => {
+  const [rows] = await connection.query(`
+    SELECT p.*, c.owner_post_id, c.state, c.description, c.amenities, c.photos, c.revision
+    FROM properties p LEFT JOIN property_catalog c ON c.property_id = p.id ORDER BY p.id ASC
+  `);
   return rows.map(mapProperty);
+};
+
+export const saveListing = (id, input) => transaction(async (connection) => {
+  const properties = await readProperties(connection);
+  const current = properties.find((property) => property.id === id);
+  if (id && !current) throw new RequestError(404, "Listing not found.");
+  if (!id && input?.ownerPostId && properties.some((property) => property.ownerPostId === input.ownerPostId)) {
+    throw new RequestError(409, "This owner submission already has a listing.");
+  }
+
+  const [ownerPosts] = !id && Number.isSafeInteger(input?.ownerPostId) && input.ownerPostId > 0
+    ? await connection.query("SELECT id FROM owner_posts WHERE id = ?", [input.ownerPostId])
+    : [[]];
+  const { listing, uploads } = prepareListing(input, current, ownerPosts.map((post) => ({ id: Number(post.id) })));
+  const propertyId = id || randomInt(1_000_000, 2 ** 48 - 1);
+  const values = [
+    listing.title, listing.location, listing.city, listing.province, listing.type, listing.status,
+    listing.price, listing.beds, listing.baths, listing.size, listing.area, listing.image, listing.featured
+  ];
+
+  await connection.query(id ? `
+    UPDATE properties SET title=?, location=?, city=?, province=?, type=?, status=?,
+      price=?, beds=?, baths=?, size=?, area=?, image=?, featured=? WHERE id=?
+  ` : `
+    INSERT INTO properties (title, location, city, province, type, status, price, beds, baths, size, area, image, featured, id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `, [...values, propertyId]);
+
+  await connection.query(`
+    INSERT INTO property_catalog (property_id, owner_post_id, state, description, amenities, photos, revision)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE state=VALUES(state), description=VALUES(description), amenities=VALUES(amenities),
+      photos=VALUES(photos), revision=VALUES(revision)
+  `, [propertyId, listing.ownerPostId, listing.state, listing.description,
+    JSON.stringify(listing.amenities), JSON.stringify(listing.photos), listing.revision]);
+
+  const removed = photoIds(current?.photos || []).filter((photoId) => !photoIds(listing.photos).includes(photoId));
+  if (removed.length) {
+    await connection.query("DELETE FROM property_photos WHERE property_id = ? AND id IN (?)", [propertyId, removed]);
+  }
+  for (const photo of uploads) {
+    await connection.query("INSERT INTO property_photos (id, property_id, mime, content) VALUES (?, ?, ?, ?)",
+      [photo.id, propertyId, photo.mime, photo.content]);
+  }
+
+  return { ...listing, id: propertyId };
+});
+
+export const readListingPhoto = async (id, includePrivate = false) => {
+  const [[photo]] = await pool.query(`
+    SELECT m.mime, m.content FROM property_photos m
+    JOIN property_catalog c ON c.property_id = m.property_id
+    WHERE m.id = ? AND (? OR c.state IN ('published', 'sold', 'let'))
+  `, [id, includePrivate]);
+  return photo;
 };
 
 export const readAgents = async () => {

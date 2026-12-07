@@ -3,17 +3,24 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import SectionHeader from "../components/SectionHeader.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { createBooking, getProperty } from "../services/api.js";
+import { todayForViewings } from "../services/viewingDates.js";
 
 function RequestDetails() {
   const { id } = useParams();
+  return <PropertyRequest key={id} id={id} />;
+}
+
+function PropertyRequest({ id }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { isAuthenticated, user } = useAuth();
   const [property, setProperty] = useState(null);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     action: params.get("action") || "viewing",
     viewingDate: params.get("date") || "",
+    preferredTime: "",
     message: params.get("message") || "",
     personalDetails: {
       fullName: user?.name || "",
@@ -41,12 +48,18 @@ function RequestDetails() {
   });
 
   useEffect(() => {
-    getProperty(id).then(setProperty).catch((apiError) => setError(apiError.message));
+    const controller = new AbortController();
+    getProperty(id, controller.signal).then(setProperty).catch((apiError) => {
+      if (!controller.signal.aborted) setError(apiError.message);
+    });
+    return () => controller.abort();
   }, [id]);
 
   if (!isAuthenticated) {
-    return <Navigate to="/signin" replace />;
+    return <Navigate to="/signin" replace state={{ next: `/properties/${id}` }} />;
   }
+
+  const isViewing = form.action === "viewing";
 
   const updateNested = (group, event) => {
     const { name, value, type, checked } = event.target;
@@ -67,12 +80,20 @@ function RequestDetails() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
+    setSubmitting(true);
 
     try {
-      await createBooking({ ...form, propertyId: Number(id) });
+      const { action, viewingDate, preferredTime, message, personalDetails, financing, emergencyContact } = form;
+      const { fullName, email, phone } = personalDetails;
+      await createBooking({
+        action, viewingDate, preferredTime, message, propertyId: Number(id),
+        ...(isViewing ? { personalDetails: { fullName, email, phone } } : { personalDetails, financing, emergencyContact })
+      });
       navigate("/account");
     } catch (apiError) {
       setError(apiError.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -80,8 +101,8 @@ function RequestDetails() {
     <section className="section container page-section request-page">
       <SectionHeader
         eyebrow="Request Details"
-        title="Complete your personal details"
-        text="This gives the company enough information to follow up properly."
+        title={isViewing ? "Request a property viewing" : "Complete your application"}
+        text={isViewing ? "Tell us how to reach you and when you’d like to visit." : "Share the details an agent needs to review your application."}
       />
 
       {error && <p className="alert alert-error">{error}</p>}
@@ -101,9 +122,9 @@ function RequestDetails() {
           <label>
             <span>Request Type</span>
             <select name="action" value={form.action} onChange={handleChange}>
-              <option value="viewing">Book Viewing</option>
-              <option value="buy">Buy House</option>
-              <option value="rent">Rent House</option>
+              <option value="viewing">Book a viewing</option>
+              <option value="buy">Request to buy</option>
+              <option value="rent">Apply to rent</option>
             </select>
           </label>
           <label>
@@ -112,22 +133,29 @@ function RequestDetails() {
               name="viewingDate"
               type="date"
               value={form.viewingDate}
+              min={isViewing ? todayForViewings() : undefined}
+              required={isViewing}
               onChange={handleChange}
             />
           </label>
+          {isViewing && <label>
+            <span>Preferred time (SAST)</span>
+            <input type="time" name="preferredTime" value={form.preferredTime} onChange={handleChange} required />
+          </label>}
           <label>
-            <span>Message</span>
-            <textarea name="message" value={form.message} onChange={handleChange} />
+            <span>Message (optional)</span>
+            <textarea name="message" value={form.message} onChange={handleChange} maxLength={2000} />
           </label>
         </div>
 
         <div className="detail-panel settings-form">
-          <h2>Personal Details</h2>
+          <h2>Contact details</h2>
           <label>
             <span>Full Name</span>
             <input
               name="fullName"
               value={form.personalDetails.fullName}
+              maxLength={120}
               onChange={(event) => updateNested("personalDetails", event)}
               required
             />
@@ -138,6 +166,7 @@ function RequestDetails() {
               name="email"
               type="email"
               value={form.personalDetails.email}
+              maxLength={190}
               onChange={(event) => updateNested("personalDetails", event)}
               required
             />
@@ -146,11 +175,14 @@ function RequestDetails() {
             <span>Phone</span>
             <input
               name="phone"
+              type="tel"
+              maxLength={40}
               value={form.personalDetails.phone}
               onChange={(event) => updateNested("personalDetails", event)}
               required
             />
           </label>
+          {!isViewing && <>
           <label>
             <span>ID Number</span>
             <input
@@ -176,9 +208,10 @@ function RequestDetails() {
               onChange={(event) => updateNested("personalDetails", event)}
             />
           </label>
+          </>}
         </div>
 
-        <div className="detail-panel settings-form">
+        {!isViewing && <><div className="detail-panel settings-form">
           <h2>Work & Finance</h2>
           <label>
             <span>Occupation</span>
@@ -272,13 +305,14 @@ function RequestDetails() {
             />
           </label>
         </div>
+        </>}
 
         <div className="request-actions">
           <Link className="button button-ghost" to={`/properties/${id}`}>
             Back
           </Link>
-          <button className="button button-primary" type="submit">
-            Submit Request
+          <button className="button button-primary" type="submit" disabled={submitting || property?.state !== "published"}>
+            {submitting ? "Sending…" : isViewing ? "Request viewing" : "Submit application"}
           </button>
         </div>
       </form>

@@ -1,16 +1,10 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import AdminHeader from "../components/AdminHeader.jsx";
+import BookingAdminControls from "../components/BookingAdminControls.jsx";
 import SectionHeader from "../components/SectionHeader.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { deleteAdminClient, getAdminDashboard, updateBookingStatus } from "../services/api.js";
-
-const statusOptions = [
-  "Pending agent review",
-  "Viewing scheduled",
-  "Approved",
-  "Completed",
-  "Declined"
-];
+import { deleteAdminClient, getAdminDashboard } from "../services/api.js";
 
 const timeAgo = (value) => {
   if (!value) return "Never";
@@ -69,15 +63,6 @@ function AdminDashboard() {
     }
   }, [isAuthenticated, isAdmin]);
 
-  const handleStatusChange = async (bookingId, status) => {
-    try {
-      await updateBookingStatus(bookingId, status);
-      loadDashboard();
-    } catch (apiError) {
-      setError(apiError.message);
-    }
-  };
-
   const handleDeleteClient = async (clientId, clientName) => {
     const confirmed = window.confirm(
       `Delete ${clientName}'s account and all of their requests?`
@@ -129,7 +114,7 @@ function AdminDashboard() {
                 <div>
                   <strong>{booking.property?.title || "Property"}</strong>
                   <span>{booking.property?.location}</span>
-                  <span>Preferred: {booking.viewingDate || "No date selected"}</span>
+                  <span>Preferred: {booking.viewingDate || "No date selected"}{booking.viewing?.preferredTime && ` at ${booking.viewing.preferredTime} (SAST)`}</span>
                 </div>
                 <div>
                   <strong>{booking.personalDetails?.fullName || booking.client?.name}</strong>
@@ -138,20 +123,15 @@ function AdminDashboard() {
                   <span>Last seen: {timeAgo(booking.client?.lastSeenAt)}</span>
                 </div>
                 <div>
-                  <span>Occupation: {booking.personalDetails?.occupation || "Not provided"}</span>
-                  <span>Income: {booking.personalDetails?.monthlyIncome || "Not provided"}</span>
-                  <span>Address: {booking.personalDetails?.currentAddress || "Not provided"}</span>
+                  {action === "viewing" ? <span>{booking.message || "No viewing notes"}</span> : (
+                    <>
+                      <span>Occupation: {booking.personalDetails?.occupation || "Not provided"}</span>
+                      <span>Income: {booking.personalDetails?.monthlyIncome || "Not provided"}</span>
+                      <span>Address: {booking.personalDetails?.currentAddress || "Not provided"}</span>
+                    </>
+                  )}
                 </div>
-                <select
-                  value={booking.status}
-                  onChange={(event) => handleStatusChange(booking.id, event.target.value)}
-                >
-                  {statusOptions.map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
+                <BookingAdminControls key={booking.viewing?.revision || 0} booking={booking} onUpdated={loadDashboard} />
               </article>
             ))}
           </div>
@@ -275,6 +255,9 @@ function AdminDashboard() {
                       <span>{post.location}</span>
                       <span>Expected: {post.expectedPrice}</span>
                       <span>Owner: {post.client?.name || "Client"}</span>
+                      {post.listing ? <span>Listing status: {post.listing.state}</span> : (
+                        <Link className="button button-ghost" to={`/admin/listings?owner=${post.id}`}>Create listing</Link>
+                      )}
                     </article>
                   ))}
                 </div>

@@ -4,9 +4,12 @@ import express from "express";
 import cors from "cors";
 import path from "path";
 import { fileURLToPath } from "url";
+import { maxListingPhotos, maxPhotoBytes, publicListing, RequestError } from "./listings.js";
+import { adminBookingChange, clientViewingChange, requestedViewing } from "./viewings.js";
+import { sendBookingEmail } from "./bookingEmail.js";
 
 const demo = process.argv.includes("--demo");
-const { readAgents, readProperties, readStore, updateStore } = demo
+const { initialize, readAgents, readProperties, readStore, updateStore, saveListing, readListingPhoto } = demo
   ? await import("./data/demoStore.js")
   : await import("./data/store.js");
 
@@ -16,7 +19,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 app.use(cors());
-app.use(express.json());
+const json = express.json();
+const listingJson = express.json({ limit: maxListingPhotos * 4 * Math.ceil(maxPhotoBytes / 3) + 64 * 1024 });
+app.use((req, res, next) => {
+  if (/^\/api\/admin\/listings(?:\/\d+)?\/?$/i.test(req.path)) return next();
+  return json(req, res, next);
+});
 
 const asyncRoute = (handler) => (req, res, next) => {
   Promise.resolve(handler(req, res, next)).catch(next);
@@ -32,6 +40,16 @@ const toMoney = (value) =>
     currency: "ZAR",
     maximumFractionDigits: 0
   }).format(value);
+
+const publicProperty = ({ ownerPostId, revision, ...property }) => ({
+  ...property,
+  formattedPrice: toMoney(property.price)
+});
+
+function ownerListing(post, properties) {
+  const listing = properties.find((property) => property.ownerPostId === post.id);
+  return listing ? { id: listing.id, state: listing.state } : null;
+}
 
 const normalize = (value = "") => String(value).trim().toLowerCase();
 
@@ -137,7 +155,7 @@ const ensureAdminUser = async () => {
 
     if (!adminExists) {
       data.users.push({
-        id: 1,
+        id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
         name: "NestWise Admin",
         email: normalize(ADMIN_EMAIL),
         phone: "",
@@ -151,7 +169,13 @@ const ensureAdminUser = async () => {
   });
 };
 
-await ensureAdminUser();
+try {
+  await initialize();
+  await ensureAdminUser();
+} catch (error) {
+  console.error(`NestWise could not start its data store (${error.code || error.name}). Check the database settings and schema permissions.`);
+  process.exit(1);
+}
 
 const requireAdmin = asyncRoute(async (req, res, next) => {
   const user = await getUserFromRequest(req);
@@ -252,6 +276,7 @@ app.get("/api/admin/dashboard", requireAdmin, asyncRoute(async (_req, res) => {
   }));
   const enrichedOwnerPosts = (data.ownerPosts || []).map((post) => ({
     ...post,
+    listing: ownerListing(post, properties),
     client: publicUser(data.users.find((user) => user.id === post.userId))
   }));
 
@@ -262,7 +287,7 @@ app.get("/api/admin/dashboard", requireAdmin, asyncRoute(async (_req, res) => {
       renters: data.bookings.filter((booking) => booking.action === "rent").length,
       buyers: data.bookings.filter((booking) => booking.action === "buy").length,
       pending: data.bookings.filter((booking) => booking.status === "Pending agent review").length,
-      properties: properties.length,
+      properties: properties.filter((property) => property.state === "published").length,
       inquiries: data.inquiries.length,
       ownerPosts: (data.ownerPosts || []).length
     },
@@ -275,21 +300,80 @@ app.get("/api/admin/dashboard", requireAdmin, asyncRoute(async (_req, res) => {
   });
 }));
 
-app.patch("/api/admin/bookings/:id", requireAdmin, asyncRoute(async (req, res) => {
-  const data = await readStore();
-  const booking = data.bookings.find((item) => item.id === Number(req.params.id));
+app.get("/api/admin/listings", requireAdmin, asyncRoute(async (_req, res) => {
+  const [listings, data] = await Promise.all([readProperties(), readStore()]);
+  res.json({ listings, ownerPosts: (data.ownerPosts || []).filter((post) => !ownerListing(post, listings)) });
+}));
 
-  if (!booking) {
-    return res.status(404).json({ message: "Booking not found." });
-  }
+app.post("/api/admin/listings", requireAdmin, listingJson, asyncRoute(async (req, res) => {
+  const listing = await saveListing(null, req.body);
+  res.status(201).json({ listing });
+}));
 
-  booking.status = req.body.status || booking.status;
-  await updateStore(() => data);
+app.put("/api/admin/listings/:id(\\d+)", requireAdmin, listingJson, asyncRoute(async (req, res) => {
+  const listing = await saveListing(Number(req.params.id), req.body);
+  res.json({ listing });
+}));
 
-  return res.json({
-    message: "Booking status updated.",
-    booking
+function servePhoto(includePrivate) {
+  return asyncRoute(async (req, res) => {
+    const id = req.params.id;
+    const photo = /^[a-f0-9-]{36}$/.test(id) ? await readListingPhoto(id, includePrivate) : null;
+    if (!photo) return res.status(404).json({ message: "Photo not found." });
+    res.set("Cache-Control", "private, no-cache");
+    res.set("X-Content-Type-Options", "nosniff");
+    return res.type(photo.mime).send(photo.content);
   });
+}
+
+app.get("/api/listing-photos/:id", servePhoto(false));
+app.get("/api/admin/listing-photos/:id", requireAdmin, servePhoto(true));
+
+async function updateBooking(id, change, userId) {
+  let changed;
+  let booking;
+  let client;
+  await updateStore((data) => {
+    booking = data.bookings.find((entry) => entry.id === id && (!userId || entry.userId === userId));
+    if (!booking) throw new RequestError(404, "Booking not found.");
+    changed = change(booking);
+    if (changed) booking.viewing.emailAttemptedAt = new Date().toISOString();
+    client = data.users.find((user) => user.id === booking.userId);
+  });
+  if (!changed) return booking;
+
+  const property = (await readProperties()).find((entry) => entry.id === booking.propertyId);
+  const email = await sendBookingEmail({ booking, client, property, demo });
+  await updateStore((data) => {
+    const current = data.bookings.find((entry) => entry.id === booking.id);
+    if (current && current.viewing?.revision === booking.viewing.revision && current.viewing.email === "pending") {
+      current.viewing.email = email;
+    }
+  });
+  return { ...booking, viewing: { ...booking.viewing, email } };
+}
+
+app.patch("/api/admin/bookings/:id", requireAdmin, asyncRoute(async (req, res) => {
+  const booking = await updateBooking(Number(req.params.id), (current) => adminBookingChange(current, req.body));
+  res.json({ message: "Booking status updated.", booking });
+}));
+
+app.post("/api/admin/bookings/:id/email", requireAdmin, asyncRoute(async (req, res) => {
+  const booking = await updateBooking(Number(req.params.id), (current) => {
+    const viewing = current.viewing || {};
+    const interrupted = viewing.email === "pending" && Date.now() - Date.parse(viewing.emailAttemptedAt) > 30_000;
+    if (!["failed", "unconfigured"].includes(viewing.email) && !interrupted) {
+      throw new RequestError(409, "There is no email to retry for this request.");
+    }
+    viewing.email = "pending";
+    return true;
+  });
+  res.json({ booking });
+}));
+
+app.patch("/api/bookings/:id/viewing", requireAuth, asyncRoute(async (req, res) => {
+  const booking = await updateBooking(Number(req.params.id), (current) => clientViewingChange(current, req.body), req.user.id);
+  res.json({ booking });
 }));
 
 app.delete("/api/admin/clients/:id", requireAdmin, asyncRoute(async (req, res) => {
@@ -304,7 +388,8 @@ app.delete("/api/admin/clients/:id", requireAdmin, asyncRoute(async (req, res) =
   await updateStore((store) => ({
     ...store,
     users: store.users.filter((user) => user.id !== clientId),
-    bookings: store.bookings.filter((booking) => booking.userId !== clientId)
+    bookings: store.bookings.filter((booking) => booking.userId !== clientId),
+    ownerPosts: (store.ownerPosts || []).filter((post) => post.userId !== clientId)
   }));
 
   return res.json({
@@ -318,21 +403,14 @@ app.get("/api/auth/me", requireAuth, (req, res) => {
 
 app.patch("/api/auth/profile", requireAuth, asyncRoute(async (req, res) => {
   const { name, phone, preferences } = req.body;
-  const data = await readStore();
-  const user = data.users.find((item) => item.id === req.user.id);
-
-  if (!user) {
-    return res.status(404).json({ message: "Account not found." });
-  }
-
-  if (name) user.name = name;
-  user.phone = phone || "";
-  user.preferences = {
-    ...(user.preferences || {}),
-    ...(preferences || {})
-  };
-
-  await updateStore(() => data);
+  let user;
+  await updateStore((data) => {
+    user = data.users.find((item) => item.id === req.user.id);
+    if (!user) throw new RequestError(404, "Account not found.");
+    if (name) user.name = name;
+    user.phone = phone || "";
+    user.preferences = { ...(user.preferences || {}), ...(preferences || {}) };
+  });
 
   return res.json({
     message: "Settings updated.",
@@ -342,23 +420,19 @@ app.patch("/api/auth/profile", requireAuth, asyncRoute(async (req, res) => {
 
 app.patch("/api/auth/password", requireAuth, asyncRoute(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
-  const data = await readStore();
-  const user = data.users.find((item) => item.id === req.user.id);
-
-  if (!user) {
-    return res.status(404).json({ message: "Account not found." });
-  }
-
-  if (!verifyPassword(currentPassword, user.passwordHash)) {
-    return res.status(401).json({ message: "Current password is incorrect." });
-  }
 
   if (!newPassword || newPassword.length < 6) {
     return res.status(400).json({ message: "New password must be at least 6 characters." });
   }
 
-  user.passwordHash = hashPassword(newPassword);
-  await updateStore(() => data);
+  await updateStore((data) => {
+    const user = data.users.find((item) => item.id === req.user.id);
+    if (!user) throw new RequestError(404, "Account not found.");
+    if (!verifyPassword(currentPassword, user.passwordHash)) {
+      throw new RequestError(401, "Current password is incorrect.");
+    }
+    user.passwordHash = hashPassword(newPassword);
+  });
 
   return res.json({ message: "Password changed successfully." });
 }));
@@ -371,7 +445,8 @@ app.delete("/api/auth/account", requireAuth, asyncRoute(async (req, res) => {
   await updateStore((data) => ({
     ...data,
     users: data.users.filter((user) => user.id !== req.user.id),
-    bookings: data.bookings.filter((booking) => booking.userId !== req.user.id)
+    bookings: data.bookings.filter((booking) => booking.userId !== req.user.id),
+    ownerPosts: (data.ownerPosts || []).filter((post) => post.userId !== req.user.id)
   }));
 
   return res.json({ message: "Your account and booking requests have been deleted." });
@@ -389,6 +464,7 @@ app.get("/api/properties", asyncRoute(async (req, res) => {
   const exactType = ["house", "townhouse", "apartment"].includes(type);
 
   const results = properties.filter((property) => {
+    if (property.state !== "published") return false;
     const matchesLocation =
       !location ||
       normalize(property.location).includes(location) ||
@@ -413,10 +489,7 @@ app.get("/api/properties", asyncRoute(async (req, res) => {
 
   res.json({
     count: results.length,
-    properties: results.map((property) => ({
-      ...property,
-      formattedPrice: toMoney(property.price)
-    }))
+    properties: results.map(publicProperty)
   });
 }));
 
@@ -425,17 +498,21 @@ app.get("/api/bookings", requireAuth, asyncRoute(async (req, res) => {
   const properties = await readProperties();
   const userBookings = data.bookings
     .filter((booking) => booking.userId === req.user.id)
-    .map((booking) => ({
-      ...booking,
-      property: properties.find((property) => property.id === booking.propertyId)
-    }));
+    .map((booking) => {
+      const property = properties.find((entry) => entry.id === booking.propertyId);
+      return {
+        ...booking,
+        property: property && (publicListing(property) ? publicProperty(property) : { id: property.id, title: property.title })
+      };
+    });
 
   return res.json({ count: userBookings.length, bookings: userBookings });
 }));
 
 app.get("/api/owner-posts", requireAuth, asyncRoute(async (req, res) => {
-  const data = await readStore();
-  const posts = (data.ownerPosts || []).filter((post) => post.userId === req.user.id);
+  const [data, properties] = await Promise.all([readStore(), readProperties()]);
+  const posts = (data.ownerPosts || []).filter((post) => post.userId === req.user.id)
+    .map((post) => ({ ...post, listing: ownerListing(post, properties) }));
 
   return res.json({ count: posts.length, posts });
 }));
@@ -492,48 +569,44 @@ app.post("/api/bookings", requireAuth, asyncRoute(async (req, res) => {
     propertyId,
     action,
     viewingDate,
+    preferredTime,
     message,
     personalDetails = {},
     financing = {},
     emergencyContact = {}
   } = req.body;
-  const properties = await readProperties();
-  const property = properties.find((item) => item.id === Number(propertyId));
-
-  if (!property) {
-    return res.status(404).json({ message: "Property not found." });
-  }
-
   if (!["buy", "rent", "viewing"].includes(action)) {
     return res.status(400).json({ message: "Please choose buy, rent, or viewing." });
   }
 
+  const application = action === "viewing" ? {} : personalDetails;
   const booking = {
     id: Date.now(),
     userId: req.user.id,
-    propertyId: property.id,
+    propertyId: Number(propertyId),
     action,
     viewingDate: viewingDate || "",
+    viewing: action === "viewing" ? { preferredTime: requestedViewing(viewingDate, preferredTime), revision: 0 } : {},
     message: message || "",
     personalDetails: {
       fullName: personalDetails.fullName || req.user.name,
       email: normalize(personalDetails.email || req.user.email),
       phone: personalDetails.phone || req.user.phone || "",
-      idNumber: personalDetails.idNumber || "",
-      occupation: personalDetails.occupation || "",
-      employer: personalDetails.employer || "",
-      monthlyIncome: personalDetails.monthlyIncome || "",
-      currentAddress: personalDetails.currentAddress || "",
-      moveInDate: personalDetails.moveInDate || "",
-      householdSize: personalDetails.householdSize || "",
-      notes: personalDetails.notes || ""
+      idNumber: application.idNumber || "",
+      occupation: application.occupation || "",
+      employer: application.employer || "",
+      monthlyIncome: application.monthlyIncome || "",
+      currentAddress: application.currentAddress || "",
+      moveInDate: application.moveInDate || "",
+      householdSize: application.householdSize || "",
+      notes: application.notes || ""
     },
-    financing: {
+    financing: action === "viewing" ? {} : {
       method: financing.method || "",
       depositReady: Boolean(financing.depositReady),
       preApproved: Boolean(financing.preApproved)
     },
-    emergencyContact: {
+    emergencyContact: action === "viewing" ? {} : {
       name: emergencyContact.name || "",
       phone: emergencyContact.phone || "",
       relationship: emergencyContact.relationship || ""
@@ -542,7 +615,14 @@ app.post("/api/bookings", requireAuth, asyncRoute(async (req, res) => {
     createdAt: new Date().toISOString()
   };
 
-  await updateStore((data) => {
+  await updateStore(async (data, connection) => {
+    const properties = await readProperties(connection);
+    if (!properties.some((item) => item.id === booking.propertyId && item.state === "published")) {
+      throw new RequestError(404, "Property not found.");
+    }
+    if (!data.users.some((user) => user.id === req.user.id)) {
+      throw new RequestError(401, "Please sign in to continue.");
+    }
     data.bookings.push(booking);
     return data;
   });
@@ -557,11 +637,11 @@ app.get("/api/properties/:id", asyncRoute(async (req, res) => {
   const properties = await readProperties();
   const property = properties.find((item) => item.id === Number(req.params.id));
 
-  if (!property) {
+  if (!property || !publicListing(property)) {
     return res.status(404).json({ message: "Property not found" });
   }
 
-  return res.json({ ...property, formattedPrice: toMoney(property.price) });
+  return res.json(publicProperty(property));
 }));
 
 app.get("/api/about", asyncRoute(async (_req, res) => {
@@ -621,7 +701,10 @@ app.get("*", (req, res) => {
 });
 
 app.use((error, _req, res, _next) => {
-  console.error(error);
+  if (error instanceof RequestError) return res.status(error.status).json({ message: error.message });
+  if (error.type === "entity.too.large") return res.status(413).json({ message: "The upload is too large." });
+  if (error.type === "entity.parse.failed") return res.status(400).json({ message: "Invalid request data." });
+  console.error(`NestWise request failed (${error.code || error.name}).`);
   res.status(500).json({ message: "Server error. Please try again." });
 });
 

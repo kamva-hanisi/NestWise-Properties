@@ -1,21 +1,14 @@
+-- Base tables and sample catalog for local setup.
 CREATE DATABASE IF NOT EXISTS nestwise_properties
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
 USE nestwise_properties;
 
-SET FOREIGN_KEY_CHECKS = 0;
 
-DROP TABLE IF EXISTS bookings;
-DROP TABLE IF EXISTS inquiries;
-DROP TABLE IF EXISTS owner_posts;
-DROP TABLE IF EXISTS properties;
-DROP TABLE IF EXISTS agents;
-DROP TABLE IF EXISTS users;
 
-SET FOREIGN_KEY_CHECKS = 1;
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   id BIGINT UNSIGNED NOT NULL,
   name VARCHAR(120) NOT NULL,
   email VARCHAR(190) NOT NULL,
@@ -32,7 +25,7 @@ CREATE TABLE users (
   UNIQUE KEY users_email_unique (email)
 ) ENGINE=InnoDB;
 
-CREATE TABLE properties (
+CREATE TABLE IF NOT EXISTS properties (
   id BIGINT UNSIGNED NOT NULL,
   title VARCHAR(180) NOT NULL,
   location VARCHAR(180) NOT NULL,
@@ -54,7 +47,7 @@ CREATE TABLE properties (
   KEY properties_price_index (price)
 ) ENGINE=InnoDB;
 
-CREATE TABLE agents (
+CREATE TABLE IF NOT EXISTS agents (
   id BIGINT UNSIGNED NOT NULL,
   name VARCHAR(120) NOT NULL,
   role VARCHAR(120) NOT NULL,
@@ -62,7 +55,7 @@ CREATE TABLE agents (
   PRIMARY KEY (id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE inquiries (
+CREATE TABLE IF NOT EXISTS inquiries (
   id BIGINT UNSIGNED NOT NULL,
   name VARCHAR(120) NOT NULL,
   email VARCHAR(190) NOT NULL,
@@ -79,7 +72,7 @@ CREATE TABLE inquiries (
     ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
-CREATE TABLE owner_posts (
+CREATE TABLE IF NOT EXISTS owner_posts (
   id BIGINT UNSIGNED NOT NULL,
   user_id BIGINT UNSIGNED NOT NULL,
   listing_goal VARCHAR(40) NOT NULL,
@@ -100,7 +93,7 @@ CREATE TABLE owner_posts (
     ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE bookings (
+CREATE TABLE IF NOT EXISTS bookings (
   id BIGINT UNSIGNED NOT NULL,
   user_id BIGINT UNSIGNED NOT NULL,
   property_id BIGINT UNSIGNED NOT NULL,
@@ -138,17 +131,7 @@ CREATE TABLE bookings (
     ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-INSERT INTO users (
-  id, name, email, phone, password_hash, role,
-  email_updates, sms_updates, preferred_market, preferred_province,
-  last_seen_at, created_at
-) VALUES
-  (1, 'NestWise Admin', 'admin@nestwise.co.za', '', '80e2ca97072f7964d782944de5b694b4:470bba32236e23540b38b8ef177707ef42cd21e66d33766256222ae57ec5246bae65e17ba5349e064752621dd4a02b5a7c11e3670b136e28ebbccb4388b785a3', 'admin', TRUE, FALSE, 'both', '', '2026-04-30 15:48:17', '2026-04-29 14:07:01'),
-  (1777486260413, 'Kamva Hanisi', 'lucashanisi@gmail.com', '0695864843', 'cbb5c3bd9900cc33aab124620f87de9f:e06b608a1cd6dd6a883f1bcf99512e23f29af31d3bf0da6813bf4840062893ed2f1e5c51ea7ff0ae147bde97d35b442460930787236fb3ceab94b75dad580889', 'client', TRUE, FALSE, 'buy', '', '2026-04-30 15:38:51', '2026-04-29 18:11:00'),
-  (1777486302174, 'Khanyisile Sibanyoni', 'khanyisilesibanyoni889@gmail.com', '0695864843', 'b81de7c32d7b49cf005c4dc1ccf182b2:3a289ca33936b8f56878ba0fd89e915b07a6b0e0ab9fb7dc4fc12fcd8d8f9d5b139bfff66c75ff57de2b18e21662254fae34442dc3465c9fcc58049040a12a79', 'client', TRUE, FALSE, 'buy', '', '2026-04-29 18:11:42', '2026-04-29 18:11:42'),
-  (1777555808523, 'Owner Client', 'owner20260430153008@example.com', '0735555555', 'dc0cea1c41c07f562d562b09733cd338:12759fa0b4dfa7929187310ba236bedcb0c92f9e227240ac2119b8ca3ce98d2678c42115f37b83a94662ba79bcecc226c2a12fad6252fc82e7ce093cd49d2f18', 'client', TRUE, FALSE, 'buy', '', '2026-04-30 13:30:09', '2026-04-30 13:30:08');
-
-INSERT INTO properties (
+INSERT IGNORE INTO properties (
   id, title, location, city, province, type, status, price,
   beds, baths, size, area, image, featured
 ) VALUES
@@ -167,17 +150,6 @@ INSERT INTO properties (
   (13, 'Cityline Apartment for Sale', 'United Arab Emirates, Dubai', 'Dubai', 'Dubai', 'Apartment', 'For Sale', 1450000, 2, 2, '8x10m', '96m2', '/images/house 5.jpg', TRUE),
   (14, 'Quiet Rental House', 'United Kingdom, London', 'London', 'Greater London', 'House', 'For Rent', 31000, 3, 2, '11x10m', '180m2', '/images/house 4.jpg', FALSE);
 
-INSERT INTO agents (id, name, role, image) VALUES
+INSERT IGNORE INTO agents (id, name, role, image) VALUES
   (1, 'Rollins Jali', 'CEO', '/images/about/person.jpg'),
   (2, 'Jennifer Sibanyoni', 'Senior Agent', '/images/about/khanyi.jpg');
-
-INSERT INTO inquiries (
-  id, name, email, phone, message, property_id, status, created_at
-) VALUES
-  (1777471683488, 'Public Lead', 'lead@example.com', '0720000000', 'Please call me about properties.', 1, 'New', '2026-04-29 14:08:03');
-
-INSERT INTO owner_posts (
-  id, user_id, listing_goal, property_type, title, location, expected_price,
-  bedrooms, bathrooms, owner_notes, contact_preference, status, created_at
-) VALUES
-  (1777555809532, 1777555808523, 'sell', 'Apartment', 'Owner Apartment', 'Durban, South Africa', 950000, '2', '1', 'Near beach.', 'both', 'New owner request', '2026-04-30 13:30:09');

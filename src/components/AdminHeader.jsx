@@ -28,6 +28,7 @@ function AdminHeader({ logout, showDashboard = true }) {
                 Dashboard
               </Link>
             )}
+            <Link to="/admin/listings" onClick={closeMenu}>Listings</Link>
             <Link to="/admin/settings" onClick={closeMenu}>
               Settings
             </Link>
