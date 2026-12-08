@@ -1,21 +1,21 @@
-import { sendPostmarkEmail } from "./postmark.js";
+import { emailConfigured, emailSiteUrl, mailpitMode, sendEmail } from "./email.js";
 
 export function adminInvitationUrl() {
   let url;
   try {
-    url = new URL("/admin/signup", process.env.SITE_URL);
+    url = new URL("/admin/signup", emailSiteUrl());
   } catch {
     return null;
   }
-  if (url.protocol !== "https:" || url.username || url.password || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+  if (!mailpitMode && (url.protocol !== "https:" || url.username || url.password ||
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
     return null;
   }
   return url.href;
 }
 
 export async function sendAdminInvitationEmail({ admin, url, code, siteName, demo }, send = fetch) {
-  const { POSTMARK_SERVER_TOKEN, BOOKING_EMAIL_FROM } = process.env;
-  if (demo || !POSTMARK_SERVER_TOKEN || !BOOKING_EMAIL_FROM) return "unconfigured";
+  if (!emailConfigured(demo)) return "unconfigured";
   if (!url) return "site-url";
 
   const text = [
@@ -27,7 +27,7 @@ export async function sendAdminInvitationEmail({ admin, url, code, siteName, dem
     "The setup code expires in 48 hours and can be used once."
   ].join("\n\n");
 
-  return sendPostmarkEmail({
+  return sendEmail({
     to: admin.email,
     subject: `Your admin invitation to ${siteName.replace(/\s+/g, " ")}`,
     text,

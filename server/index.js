@@ -8,6 +8,7 @@ import { maxListingPhotos, maxPhotoBytes, publicListing, RequestError } from "./
 import { adminBookingChange, clientViewingChange, requestedViewing } from "./viewings.js";
 import { sendBookingEmail } from "./bookingEmail.js";
 import { adminInvitationUrl, sendAdminInvitationEmail } from "./adminInvitationEmail.js";
+import { mailpitInboxUrl, mailpitMode } from "./email.js";
 import { codeHash, codePattern, isPrivateAuthSecret, matchesCode } from "./setupCodes.js";
 import { inquiryStatuses, ownerSubmissionStatuses } from "../shared/propertyWorkflow.js";
 
@@ -147,6 +148,13 @@ const normalizePreferences = (preferences = {}, defaults = {}) => ({
   preferredProvince: preferences.preferredProvince || defaults.preferredProvince || ""
 });
 
+const withoutAccount = (store, accountId) => ({
+  ...store,
+  users: store.users.filter((user) => user.id !== accountId),
+  bookings: store.bookings.filter((booking) => booking.userId !== accountId),
+  ownerPosts: (store.ownerPosts || []).filter((post) => post.userId !== accountId)
+});
+
 const getUserFromRequest = async (req) => {
   const authHeader = req.headers.authorization || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
@@ -226,7 +234,7 @@ const requireAdmin = requireRole("admin", "Admin access required.");
 const requireOwner = requireRole("owner", "Website owner access required.");
 
 app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok", app: "NestWise Properties API" });
+  res.json({ status: "ok", app: "NestWise Properties API", ...(mailpitMode && { emailMode: "mailpit" }) });
 });
 
 app.post("/api/auth/signup", asyncRoute(async (req, res) => {
@@ -370,7 +378,10 @@ const adminSummary = (user) => ({
 
 app.get("/api/owner/dashboard", requireOwner, asyncRoute(async (_req, res) => {
   const [{ users }, settings] = await Promise.all([readStore(), readSiteSettings()]);
-  res.json({ admins: users.filter((user) => user.role === "admin").map(adminSummary), settings });
+  res.json({
+    admins: users.filter((user) => user.role === "admin").map(adminSummary), settings,
+    ...(mailpitMode && { inboxUrl: mailpitInboxUrl })
+  });
 }));
 
 app.post("/api/owner/admin-invitations", requireOwner, asyncRoute(async (req, res) => {
@@ -405,7 +416,10 @@ app.post("/api/owner/admin-invitations", requireOwner, asyncRoute(async (req, re
     ? await sendAdminInvitationEmail({ admin: user, url, code, siteName: settings?.siteName, demo })
     : undefined;
   res.set("Cache-Control", "no-store");
-  res.status(201).json({ admin: adminSummary(user), code, url, delivery });
+  res.status(201).json({
+    admin: adminSummary(user), code, url, delivery,
+    ...(delivery === "mailpit" && { inboxUrl: mailpitInboxUrl })
+  });
 }));
 
 app.post("/api/owner/admins", requireOwner, asyncRoute(async (req, res) => {
@@ -455,6 +469,17 @@ app.patch("/api/owner/admins/:id", requireOwner, asyncRoute(async (req, res) => 
     user.disabled = disabled ?? user.disabled;
   });
   res.json({ admin: adminSummary(user) });
+}));
+
+app.delete("/api/owner/admins/:id", requireOwner, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  await updateStore((store) => {
+    if (!store.users.some((user) => user.id === id && user.role === "admin")) {
+      throw new RequestError(404, "Admin account not found.");
+    }
+    return withoutAccount(store, id);
+  });
+  res.json({ message: "Admin account removed." });
 }));
 
 app.get("/api/site-settings", asyncRoute(async (_req, res) => {
@@ -633,12 +658,7 @@ app.delete("/api/admin/clients/:id", requireAdmin, asyncRoute(async (req, res) =
     return res.status(404).json({ message: "Client not found." });
   }
 
-  await updateStore((store) => ({
-    ...store,
-    users: store.users.filter((user) => user.id !== clientId),
-    bookings: store.bookings.filter((booking) => booking.userId !== clientId),
-    ownerPosts: (store.ownerPosts || []).filter((post) => post.userId !== clientId)
-  }));
+  await updateStore((store) => withoutAccount(store, clientId));
 
   return res.json({
     message: "Client account and requests deleted."
@@ -690,12 +710,7 @@ app.delete("/api/auth/account", requireAuth, asyncRoute(async (req, res) => {
     return res.status(403).json({ message: "This account cannot be deleted here." });
   }
 
-  await updateStore((data) => ({
-    ...data,
-    users: data.users.filter((user) => user.id !== req.user.id),
-    bookings: data.bookings.filter((booking) => booking.userId !== req.user.id),
-    ownerPosts: (data.ownerPosts || []).filter((post) => post.userId !== req.user.id)
-  }));
+  await updateStore((store) => withoutAccount(store, req.user.id));
 
   return res.json({ message: "Your account and booking requests have been deleted." });
 }));
@@ -966,7 +981,7 @@ app.use((error, _req, res, _next) => {
   res.status(500).json({ message: "Server error. Please try again." });
 });
 
-const server = app.listen(PORT, demo ? "127.0.0.1" : undefined, () => {
+const server = app.listen(PORT, demo || mailpitMode ? "127.0.0.1" : undefined, () => {
   console.log(`NestWise API running on http://localhost:${PORT}${demo ? " (local demo)" : ""}`);
 });
 

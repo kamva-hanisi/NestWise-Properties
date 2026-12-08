@@ -100,6 +100,12 @@ export const saveAdminAccount = (payload, id) =>
     body: JSON.stringify(payload)
   });
 
+export const removeAdminAccount = (id) =>
+  request(`/owner/admins/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: authHeaders()
+  });
+
 export const saveSiteSettings = (settings) =>
   request("/owner/site-settings", {
     method: "PUT",

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "concurrently \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:mailpit": "node server/dev-mailpit.js",
     "dev:web": "vite",
     "dev:api": "node --watch server/index.js",
     "dev:demo": "concurrently \"node server/index.js --demo\" \"npm run client\"",

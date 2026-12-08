@@ -2,12 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import PasswordField from "../components/PasswordField.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { createAdminInvitation, getOwnerDashboard, saveAdminAccount, saveSiteSettings } from "../services/api.js";
+import { createAdminInvitation, getOwnerDashboard, removeAdminAccount, saveAdminAccount, saveSiteSettings } from "../services/api.js";
 
 const newAdmin = { name: "", email: "", password: "", disabled: false, setup: "invite" };
+const invitationStatuses = {
+  sent: "Invitation sent to",
+  mailpit: "Invitation captured in Mailpit for"
+};
 const deliveryMessages = {
   test: "Postmark accepted the test email. Share the invitation details below with the recipient.",
-  unconfigured: "Email delivery needs a Postmark token and a verified sender. You can share the invitation details below.",
+  unconfigured: "Live email delivery needs a Postmark Server API token and a verified sender. You can share the invitation details below.",
   "site-url": "Set SITE_URL to the public HTTPS website address to email invitations. You can share the details below.",
   failed: "The email provider did not confirm the send. You can share the invitation details below."
 };
@@ -19,15 +23,19 @@ function adminStatus(admin) {
   return Date.parse(admin.inviteExpiresAt) > Date.now() ? "Invited" : "Invitation expired";
 }
 
-function AdminAccounts({ initialAdmins }) {
+function AdminAccounts({ initialAdmins, inboxUrl }) {
   const [admins, setAdmins] = useState(initialAdmins);
   const [form, setForm] = useState(newAdmin);
   const [saving, setSaving] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [invitation, setInvitation] = useState(null);
   const [copyStatus, setCopyStatus] = useState("");
   const nameInput = useRef(null);
+  const busy = saving || removingId !== null;
+  const sendLabel = inboxUrl ? "Send test invitation" : "Send invitation";
+  const resendLabel = inboxUrl ? "Send new test invitation" : "Send new invitation";
 
   function edit(admin) {
     setForm(admin ? { ...admin, password: "" } : newAdmin);
@@ -57,14 +65,14 @@ function AdminAccounts({ initialAdmins }) {
         if (id) payload.disabled = disabled;
         if (!id || password) payload.password = password;
       }
-      const { admin, code, url, delivery } = isInvitation ? await createAdminInvitation(payload) : await saveAdminAccount(payload, id);
+      const { admin, code, url, delivery, inboxUrl } = isInvitation ? await createAdminInvitation(payload) : await saveAdminAccount(payload, id);
       setAdmins((current) => current.some((item) => item.id === admin.id)
         ? current.map((item) => item.id === admin.id ? admin : item)
         : [...current, admin]);
       setForm(newAdmin);
       if (code) {
         const signupUrl = url || new URL("/admin/signup", window.location.origin).href;
-        setInvitation({ url: signupUrl, code, email: admin.email, delivery });
+        setInvitation({ adminId: admin.id, url: signupUrl, code, email: admin.email, delivery, inboxUrl });
       } else {
         setNotice(id ? "Admin account updated." : "Admin account created.");
       }
@@ -72,6 +80,29 @@ function AdminAccounts({ initialAdmins }) {
       setError(failure.message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function remove(admin) {
+    const confirmed = window.confirm(
+      `Remove ${admin.name} (${admin.email})? This deletes the account and any property requests submitted through it.`
+    );
+    if (!confirmed) return;
+
+    setRemovingId(admin.id);
+    setError("");
+    setNotice("");
+    try {
+      const { message } = await removeAdminAccount(admin.id);
+      setAdmins((current) => current.filter(({ id }) => id !== admin.id));
+      setForm((current) => current.id === admin.id ? newAdmin : current);
+      setInvitation((current) => current?.adminId === admin.id ? null : current);
+      setCopyStatus("");
+      setNotice(message);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setRemovingId(null);
     }
   }
 
@@ -88,6 +119,9 @@ function AdminAccounts({ initialAdmins }) {
   return (
     <section id="admin-accounts" className="detail-panel owner-admin-accounts" aria-labelledby="owner-admins-title">
       <h2 id="owner-admins-title">Admin accounts</h2>
+      {inboxUrl && (
+        <p>Test invitations appear in the local <a href={inboxUrl} target="_blank" rel="noreferrer">Mailpit inbox</a>.</p>
+      )}
       {admins.length === 0 && <p>No admin accounts yet.</p>}
       <ul className="owner-admin-list">
         {admins.map((admin) => (
@@ -100,18 +134,24 @@ function AdminAccounts({ initialAdmins }) {
               {adminStatus(admin)}
             </span>
             {admin.pending && !admin.disabled && (
-              <button className="button button-ghost" type="button" disabled={saving}
-                aria-label={`Send a new invitation to ${admin.email}`}
-                onClick={() => save({ name: admin.name, email: admin.email, setup: "invite" }, true)}>Send new invitation</button>
+              <button className="button button-ghost" type="button" disabled={busy}
+                aria-label={`${resendLabel} to ${admin.email}`}
+                onClick={() => save({ name: admin.name, email: admin.email, setup: "invite" }, true)}>{resendLabel}</button>
             )}
-            <button className="button button-ghost" type="button" disabled={saving}
+            <button className="button button-ghost" type="button" disabled={busy}
               aria-label={`Edit ${admin.name}, ${admin.email}`} onClick={() => edit(admin)}>Edit</button>
+            <button className="button button-danger" type="button" disabled={busy}
+              aria-label={`Remove ${admin.name}, ${admin.email}`} onClick={() => remove(admin)}>
+              {removingId === admin.id ? "Removing…" : "Remove"}
+            </button>
           </li>
         ))}
       </ul>
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
+      {notice && <p className="alert alert-success" role="status">{notice}</p>}
       <form className="settings-form owner-admin-form" onSubmit={(event) => {
         event.preventDefault();
-        save(form, event.nativeEvent.submitter?.value !== "link");
+        if (!busy) save(form, event.nativeEvent.submitter?.value !== "link");
       }}>
         <h3>{form.id ? "Edit admin account" : form.setup === "invite" ? "Invite an admin" : "Add an admin"}</h3>
         <label>
@@ -142,21 +182,19 @@ function AdminAccounts({ initialAdmins }) {
             <span>Disable sign-in</span>
           </label>
         )}
-        {error && <p className="alert alert-error" role="alert">{error}</p>}
-        {notice && <p className="alert alert-success" role="status">{notice}</p>}
         <div className="auth-actions">
-          <button className="button button-secondary" type="submit" disabled={saving}>
-            {saving ? "Saving…" : form.id ? "Save admin" : form.setup === "invite" ? "Send invitation" : "Create admin"}
+          <button className="button button-secondary" type="submit" disabled={busy}>
+            {saving ? "Saving…" : form.id ? "Save admin" : form.setup === "invite" ? sendLabel : "Create admin"}
           </button>
           {!form.id && form.setup === "invite" && (
-            <button className="button button-ghost" type="submit" value="link" disabled={saving}>Create setup code</button>
+            <button className="button button-ghost" type="submit" value="link" disabled={busy}>Create setup code</button>
           )}
-          {form.id && <button className="button button-ghost" type="button" onClick={() => edit()} disabled={saving}>Cancel</button>}
+          {form.id && <button className="button button-ghost" type="button" onClick={() => edit()} disabled={busy}>Cancel</button>}
         </div>
       </form>
       {invitation && (
         <div className="alert alert-success owner-admin-invitation">
-          <p role="status">{invitation.delivery === "sent" ? "Invitation sent to" : "Invitation created for"} {invitation.email}.</p>
+          <p role="status">{invitationStatuses[invitation.delivery] || "Invitation created for"} {invitation.email}.</p>
           {deliveryMessages[invitation.delivery] && (
             <p className="alert alert-error" role="alert">{deliveryMessages[invitation.delivery]}</p>
           )}
@@ -169,10 +207,15 @@ function AdminAccounts({ initialAdmins }) {
             <input value={invitation.code} readOnly onFocus={(event) => event.target.select()} />
           </label>
           <div className="auth-actions">
+            {invitation.inboxUrl && (
+              <a className="button button-ghost" href={invitation.inboxUrl} target="_blank" rel="noreferrer">Open Mailpit inbox</a>
+            )}
             <button className="button button-secondary" type="button" onClick={copyInvitation}>Copy invitation details</button>
           </div>
           {copyStatus && <p role="status">{copyStatus}</p>}
-          <p>Share the signup link and setup code privately with the recipient. The code expires in 48 hours.</p>
+          <p>{invitation.inboxUrl
+            ? "Use this local signup link and setup code to test registration on this computer."
+            : "Share the signup link and setup code privately with the recipient. The code expires in 48 hours."}</p>
         </div>
       )}
     </section>
@@ -294,7 +337,7 @@ export default function OwnerDashboard({ settingsPage = false }) {
           <p role="status">Loading website details…</p>
         ) : settingsPage ? (
           <div className="settings-grid">
-            <AdminAccounts initialAdmins={dashboard.admins} />
+            <AdminAccounts initialAdmins={dashboard.admins} inboxUrl={dashboard.inboxUrl} />
             <SiteSettings initialSettings={dashboard.settings} />
           </div>
         ) : <OwnerOverview admins={dashboard.admins} settings={dashboard.settings} />}

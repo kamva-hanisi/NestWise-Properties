@@ -8,3 +8,7 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
+      - key: POSTMARK_SERVER_TOKEN
+        sync: false
+      - key: BOOKING_EMAIL_FROM
+        sync: false

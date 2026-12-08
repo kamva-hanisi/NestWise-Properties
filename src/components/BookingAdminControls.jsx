@@ -6,7 +6,7 @@ const options = [
   "Pending agent review", "Viewing scheduled", "Alternative proposed", "Approved", "Completed", "Declined"
 ];
 const deliveryStatus = {
-  sent: "Email sent", failed: "Email delivery failed", pending: "Email pending",
+  sent: "Email sent", mailpit: "Email captured in Mailpit", failed: "Email delivery failed", pending: "Email pending",
   skipped: "Client email updates are off or unavailable", unconfigured: "Email delivery is not configured",
   test: "Test email accepted"
 };

@@ -42,6 +42,18 @@ docker compose up -d --wait postgres
 
 Run `npm run dev:web` in the frontend terminal and `npm run dev:api` in the backend terminal, both from the project folder. Open [the frontend](http://localhost:5173) or check [the backend](http://localhost:5000/api/health). Vite forwards `/api` to Express, and Express connects to the local Docker database on `POSTGRES_HOST_PORT`.
 
+### Test emails locally with Mailpit
+
+With PostgreSQL running and [Mailpit](https://mailpit.axllent.org/docs/install/) on your PATH, start the servers with the command below.
+
+```powershell
+npm run dev:mailpit
+```
+
+Running the command again while the services are up prints the existing site and inbox links.
+
+Sign in at [Owner sign in](http://127.0.0.1:5173/owner/signin), open **Settings → Admin accounts**, and select **Send test invitation**. Open the message in the [Mailpit inbox](http://127.0.0.1:8025), then use the local signup link and setup code to register the admin. This command captures invitation and booking emails locally without needing Postmark credentials.
+
 ### Import demo records into a fresh database
 
 For a new PostgreSQL volume, start the database and build the app image before the app's first start.
@@ -78,13 +90,15 @@ The first successful signup creates the site's single owner account. Complete ow
 
 In **Owner Settings → Admin accounts → Invite an admin**, enter the person's name and email. Select **Send invitation** to generate a setup code and email it with the signup link, or **Create setup code** to copy and share the invitation details yourself. The recipient opens `/admin/signup`, enters their name, invited email address, setup code, and password, then goes straight to the admin dashboard. Each code expires after 48 hours and can be used once. **Send new invitation** replaces a pending code.
 
-For email delivery, configure `POSTMARK_SERVER_TOKEN`, `BOOKING_EMAIL_FROM` with a verified sender address, and `SITE_URL` with the public HTTPS address of the deployed website. If email is unavailable, the owner can still copy the signup link and setup code.
+For live email delivery, configure `POSTMARK_SERVER_TOKEN` and `BOOKING_EMAIL_FROM` with a verified sender address on the deployed server. Set `SITE_URL` to the public HTTPS address of the website. Render uses its public service URL by default, and `SITE_URL` can override it for a custom domain. If email is unavailable, the owner can still copy the signup link and setup code.
 
 Owner Settings also lets you set an initial password, edit accounts, reset passwords, and disable or restore sign-in. Disabling an account, resetting its password, or changing its email ends its existing sessions. **Site settings** updates the public business name and contact details.
 
+Choose **Remove** next to an admin to delete their account after confirming. This ends their active sessions and invalidates any pending setup code.
+
 ## Booking emails
 
-Set `POSTMARK_SERVER_TOKEN`, `BOOKING_EMAIL_FROM` to a verified sender, and `SITE_URL` to the deployed site URL. The server emails the client’s account address when their request changes and honours their email-update preference. Agents can retry a failed email in the dashboard. Demo mode records status changes in the account and skips external delivery.
+Booking emails use the same email settings as admin invitations. The server emails the client’s account address when their request changes and honours their email-update preference. Agents can retry a failed email in the dashboard. Demo mode records status changes in the account and skips external delivery.
 
 ## Hosted deployment
 
