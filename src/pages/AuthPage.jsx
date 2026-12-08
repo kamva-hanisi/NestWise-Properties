@@ -88,6 +88,7 @@ function AuthPage({ mode, area = "client" }) {
         <h1>{isSignup ? page.signupTitle : page.title}</h1>
         <p>{isSignup ? page.signupIntro : page.intro}</p>
         {registeredEmail && <p className="alert alert-success" role="status">Owner account created. Sign in to open your dashboard.</p>}
+        {!isSignup && state?.passwordReset && <p className="alert alert-success" role="status">Password reset. Sign in with your new password.</p>}
         <form className="auth-form" onSubmit={submit}>
           {isSignup && (
             <label>
@@ -107,13 +108,18 @@ function AuthPage({ mode, area = "client" }) {
           )}
           <PasswordField label="Password" name="password" autoComplete={isSignup ? "new-password" : "current-password"}
             value={form.password} onChange={change} minLength={isSignup ? minimumPasswordLength : undefined}
-            maxLength={isSignup && isOwner ? 128 : undefined}
+            maxLength={isSignup ? 128 : undefined}
             hint={isSignup ? `Use at least ${minimumPasswordLength} characters.` : undefined} required />
           {error && <p className="alert alert-error" role="alert">{error}</p>}
           <button className="button button-secondary" type="submit" disabled={submitting}>
             {submitting ? "Please wait…" : isSignup ? "Create account" : "Sign in"}
           </button>
         </form>
+        {isSignup ? (
+          <p className="field-hint">See how we use your details in our <Link to="/privacy">privacy notice</Link>.</p>
+        ) : (
+          <p className="auth-switch"><Link to={`/forgot-password?area=${area}`} state={{ email: form.email }}>Forgot password?</Link></p>
+        )}
         {isSignup || area === "client" ? (
           <p className="auth-switch">
             {isSignup ? "Already have an account?" : "Need an account?"}{" "}

@@ -52,7 +52,7 @@ npm run dev:mailpit
 
 Running the command again while the services are up prints the existing site and inbox links.
 
-Sign in at [Owner sign in](http://127.0.0.1:5173/owner/signin), open **Settings → Admin accounts**, and select **Send test invitation**. Open the message in the [Mailpit inbox](http://127.0.0.1:8025), then use the local signup link and setup code to register the admin. This command captures invitation and booking emails locally without needing Postmark credentials.
+Sign in at [Owner sign in](http://127.0.0.1:5173/owner/signin), open **Settings → Admin accounts**, and select **Send test invitation**. Open the message in the [Mailpit inbox](http://127.0.0.1:8025), then use the local signup link and setup code to register the admin. This command also captures booking updates and password reset emails.
 
 ### Import demo records into a fresh database
 
@@ -82,9 +82,16 @@ Sign in to migrated accounts with their existing passwords.
 
 ## Website owner registration
 
-On a fresh deployment, open `/owner/signup` and enter the owner's name, email, and password. After creating the account, sign in at `/owner/signin` to open the owner dashboard.
+During local development, open `/owner/signup`, enter the owner's name, email, and password, then sign in at `/owner/signin`.
 
-The first successful signup creates the site's single owner account. Complete owner registration before making a fresh site public.
+For a fresh production database, connect to that database from a trusted workstation using `DATABASE_URL` and provide a private `AUTH_SECRET`. Build and run the private setup server.
+
+```powershell
+npm run build
+npm run owner:setup
+```
+
+Open [local owner setup](http://127.0.0.1:5050/owner/signup) and register the single website owner using the same three fields. Stop the setup server after registration. The owner can then sign in at `/owner/signin` on the production website. The setup command listens only on the workstation's loopback address, and the public production server keeps owner registration closed.
 
 ### Admin invitations
 
@@ -100,9 +107,21 @@ Choose **Remove** next to an admin to delete their account after confirming. Thi
 
 Booking emails use the same email settings as admin invitations. The server emails the client’s account address when their request changes and honours their email-update preference. Agents can retry a failed email in the dashboard. Demo mode records status changes in the account and skips external delivery.
 
+## Account recovery
+
+**Forgot password?** is available from the client, admin and owner sign-in pages. Reset links expire after 30 minutes and can be used once. Sessions expire after 24 hours. Changing a password from Settings keeps the current session signed in and ends the older sessions. Resetting by email requires signing in again.
+
 ## Hosted deployment
 
-The `render.yaml` file describes a Docker web service. Set `DATABASE_URL` to the hosted PostgreSQL connection string and configure a private `AUTH_SECRET`. The app initializes the schema at startup, so the database user needs permission to create tables and indexes. Run `database/sample-catalog.sql` against the initialized database to load the optional sample catalog.
+Deploy the Docker web service in `render.yaml` on Render or use the Dockerfile on another HTTPS host that runs Express. Set `DATABASE_URL` to the hosted PostgreSQL connection string and configure a private `AUTH_SECRET`. The database role needs permission to create tables and indexes. Prepare the first owner with the private setup command before opening the site.
+
+Before inviting staff or accepting customer requests, add the real business details in **Owner Settings**, publish the real inventory in **Manage listings**, and configure and test Postmark against a real inbox. The sample catalog is for local development and test databases. Confirm the business's privacy contact and applicable retention periods before accepting live requests. The public privacy notice describes the app's current behaviour; no retention schedule is applied automatically.
+
+The server generates `/sitemap.xml` from published listings and serves listing-specific titles and social previews. The public HTTPS URL comes from `SITE_URL` or the Render service URL.
+
+## Automated checks
+
+Run `npm test` for the session and search metadata checks. To include signup, invitations, recovery and booking checks, run `npm run build` first and set `TEST_DATABASE_URL` to a PostgreSQL database where the test user can create temporary schemas. GitHub Actions runs the full suite with a dedicated PostgreSQL service.
 
 ## Listings API
 

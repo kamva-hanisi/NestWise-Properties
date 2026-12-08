@@ -26,24 +26,13 @@ function PropertyRequest({ id }) {
       fullName: user?.name || "",
       email: user?.email || "",
       phone: user?.phone || "",
-      idNumber: "",
-      occupation: "",
-      employer: "",
-      monthlyIncome: "",
-      currentAddress: "",
       moveInDate: "",
-      householdSize: "",
       notes: ""
     },
     financing: {
       method: "",
       depositReady: false,
       preApproved: false
-    },
-    emergencyContact: {
-      name: "",
-      phone: "",
-      relationship: ""
     }
   });
 
@@ -83,11 +72,11 @@ function PropertyRequest({ id }) {
     setSubmitting(true);
 
     try {
-      const { action, viewingDate, preferredTime, message, personalDetails, financing, emergencyContact } = form;
+      const { action, viewingDate, preferredTime, message, personalDetails, financing } = form;
       const { fullName, email, phone } = personalDetails;
       await createBooking({
         action, viewingDate, preferredTime, message, propertyId: Number(id),
-        ...(isViewing ? { personalDetails: { fullName, email, phone } } : { personalDetails, financing, emergencyContact })
+        ...(isViewing ? { personalDetails: { fullName, email, phone } } : { personalDetails, financing })
       });
       navigate("/account");
     } catch (apiError) {
@@ -101,8 +90,8 @@ function PropertyRequest({ id }) {
     <section className="section container page-section request-page">
       <SectionHeader
         eyebrow="Request Details"
-        title={isViewing ? "Request a property viewing" : "Complete your application"}
-        text={isViewing ? "Tell us how to reach you and when you’d like to visit." : "Share the details an agent needs to review your application."}
+        title={isViewing ? "Request a property viewing" : "Send a property request"}
+        text={isViewing ? "Tell us how to reach you and when you’d like to visit." : "Share your contact details and preferences so an agent can follow up."}
       />
 
       {error && <p className="alert alert-error">{error}</p>}
@@ -123,8 +112,8 @@ function PropertyRequest({ id }) {
             <span>Request Type</span>
             <select name="action" value={form.action} onChange={handleChange}>
               <option value="viewing">Book a viewing</option>
-              <option value="buy">Request to buy</option>
-              <option value="rent">Apply to rent</option>
+              <option value="buy" disabled={property?.status === "For Rent"}>Request to buy</option>
+              <option value="rent" disabled={property?.status === "For Sale"}>Apply to rent</option>
             </select>
           </label>
           <label>
@@ -182,61 +171,19 @@ function PropertyRequest({ id }) {
               required
             />
           </label>
-          {!isViewing && <>
-          <label>
-            <span>ID Number</span>
-            <input
-              name="idNumber"
-              value={form.personalDetails.idNumber}
-              onChange={(event) => updateNested("personalDetails", event)}
-            />
-          </label>
-          <label>
-            <span>Current Address</span>
-            <input
-              name="currentAddress"
-              value={form.personalDetails.currentAddress}
-              onChange={(event) => updateNested("personalDetails", event)}
-            />
-          </label>
-          <label>
-            <span>Move-in Date</span>
+          {!isViewing && <label>
+            <span>Preferred move-in date (optional)</span>
             <input
               name="moveInDate"
               type="date"
               value={form.personalDetails.moveInDate}
               onChange={(event) => updateNested("personalDetails", event)}
             />
-          </label>
-          </>}
+          </label>}
         </div>
 
         {!isViewing && <><div className="detail-panel settings-form">
-          <h2>Work & Finance</h2>
-          <label>
-            <span>Occupation</span>
-            <input
-              name="occupation"
-              value={form.personalDetails.occupation}
-              onChange={(event) => updateNested("personalDetails", event)}
-            />
-          </label>
-          <label>
-            <span>Employer</span>
-            <input
-              name="employer"
-              value={form.personalDetails.employer}
-              onChange={(event) => updateNested("personalDetails", event)}
-            />
-          </label>
-          <label>
-            <span>Monthly Income</span>
-            <input
-              name="monthlyIncome"
-              value={form.personalDetails.monthlyIncome}
-              onChange={(event) => updateNested("personalDetails", event)}
-            />
-          </label>
+          <h2>Financing preferences</h2>
           <label>
             <span>Payment Method</span>
             <select
@@ -271,42 +218,20 @@ function PropertyRequest({ id }) {
         </div>
 
         <div className="detail-panel settings-form">
-          <h2>Emergency Contact</h2>
+          <h2>Additional details</h2>
           <label>
-            <span>Name</span>
-            <input
-              name="name"
-              value={form.emergencyContact.name}
-              onChange={(event) => updateNested("emergencyContact", event)}
-            />
-          </label>
-          <label>
-            <span>Phone</span>
-            <input
-              name="phone"
-              value={form.emergencyContact.phone}
-              onChange={(event) => updateNested("emergencyContact", event)}
-            />
-          </label>
-          <label>
-            <span>Relationship</span>
-            <input
-              name="relationship"
-              value={form.emergencyContact.relationship}
-              onChange={(event) => updateNested("emergencyContact", event)}
-            />
-          </label>
-          <label>
-            <span>Extra Notes</span>
+            <span>Property notes (optional)</span>
             <textarea
               name="notes"
               value={form.personalDetails.notes}
+              maxLength={2000}
               onChange={(event) => updateNested("personalDetails", event)}
             />
           </label>
         </div>
         </>}
 
+        <p className="field-hint">We use your details to respond to this request. Read our <Link to="/privacy">privacy notice</Link>.</p>
         <div className="request-actions">
           <Link className="button button-ghost" to={`/properties/${id}`}>
             Back

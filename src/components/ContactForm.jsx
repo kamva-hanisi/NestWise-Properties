@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { createInquiry } from "../services/api.js";
 
 const emptyForm = {
@@ -77,6 +78,7 @@ function ContactForm({ properties = [], selectedProperty }) {
           required
         />
       </label>
+      <p className="field-hint">We use your details to reply to this enquiry. Read our <Link to="/privacy">privacy notice</Link>.</p>
       <button className="button button-primary" type="submit" disabled={sending}>
         {sending ? "Sending…" : "Send enquiry"}
       </button>

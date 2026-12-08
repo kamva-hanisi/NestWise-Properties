@@ -3,10 +3,10 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 import PasswordField from "../components/PasswordField.jsx";
 import SectionHeader from "../components/SectionHeader.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { changePassword, deleteAccount, updateProfile } from "../services/api.js";
+import { deleteAccount, updateProfile } from "../services/api.js";
 
 function Settings() {
-  const { isAuthenticated, user, logout, updateUser } = useAuth();
+  const { isAuthenticated, user, logout, updateUser, changePassword } = useAuth();
   const navigate = useNavigate();
   const [profile, setProfile] = useState({
     name: user?.name || "",
@@ -180,7 +180,8 @@ function Settings() {
             <PasswordField label="Current password" name="currentPassword" autoComplete="current-password"
               value={passwords.currentPassword} onChange={handlePasswordChange} required />
             <PasswordField label="New password" name="newPassword" autoComplete="new-password"
-              value={passwords.newPassword} onChange={handlePasswordChange} required />
+              value={passwords.newPassword} onChange={handlePasswordChange}
+              minLength={user.role === "client" ? 6 : 12} maxLength={128} required />
             <button className="button button-secondary" type="submit">
               Change Password
             </button>

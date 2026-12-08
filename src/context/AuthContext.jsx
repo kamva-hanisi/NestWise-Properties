@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { getMe, signIn, signUp } from "../services/api.js";
+import { changePassword as updatePassword, getMe, signIn, signUp } from "../services/api.js";
 
 const AuthContext = createContext(null);
 const TOKEN_KEY = "nestwise:token";
@@ -57,6 +57,12 @@ export function AuthProvider({ children }) {
     return data;
   };
 
+  const changePassword = async (payload) => {
+    const data = await updatePassword(payload);
+    saveSession(data);
+    return data;
+  };
+
   const logout = () => {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
@@ -76,6 +82,7 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user && token),
       register,
       login,
+      changePassword,
       logout,
       updateUser
     }),

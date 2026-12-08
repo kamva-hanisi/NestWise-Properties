@@ -1,17 +1,7 @@
-import { emailConfigured, emailSiteUrl, mailpitMode, sendEmail } from "./email.js";
+import { emailConfigured, emailLink, sendEmail } from "./email.js";
 
 export function adminInvitationUrl() {
-  let url;
-  try {
-    url = new URL("/admin/signup", emailSiteUrl());
-  } catch {
-    return null;
-  }
-  if (!mailpitMode && (url.protocol !== "https:" || url.username || url.password ||
-    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
-    return null;
-  }
-  return url.href;
+  return emailLink("/admin/signup")?.href ?? null;
 }
 
 export async function sendAdminInvitationEmail({ admin, url, code, siteName, demo }, send = fetch) {

@@ -3,23 +3,28 @@ import crypto from "crypto";
 import express from "express";
 import cors from "cors";
 import path from "path";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "url";
 import { maxListingPhotos, maxPhotoBytes, publicListing, RequestError } from "./listings.js";
 import { adminBookingChange, clientViewingChange, requestedViewing } from "./viewings.js";
 import { sendBookingEmail } from "./bookingEmail.js";
 import { adminInvitationUrl, sendAdminInvitationEmail } from "./adminInvitationEmail.js";
-import { mailpitInboxUrl, mailpitMode } from "./email.js";
+import { emailConfigured, emailLink, mailpitInboxUrl, mailpitMode, sendEmail } from "./email.js";
 import { codeHash, codePattern, isPrivateAuthSecret, matchesCode } from "./setupCodes.js";
+import { sessionTokens } from "./sessionTokens.js";
+import { listingMetadata, robots, sitemap } from "./searchMetadata.js";
 import { inquiryStatuses, ownerSubmissionStatuses } from "../shared/propertyWorkflow.js";
 
 const demo = process.argv.includes("--demo");
+const ownerSetup = process.argv.includes("--owner-setup");
+const production = process.env.NODE_ENV === "production" || process.env.RENDER === "true";
 const { initialize, readAgents, readProperties, readStore, updateStore, saveListing, readListingPhoto,
-  readSiteSettings, writeSiteSettings, readAdminInvitation } = demo
+  readSiteSettings, writeSiteSettings, readAdminInvitation, issuePasswordReset } = demo
   ? await import("./data/demoStore.js")
   : await import("./data/store.js");
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = ownerSetup ? process.env.OWNER_SETUP_PORT || 5050 : process.env.PORT || 5000;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -40,6 +45,14 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@nestwise.co.za";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 const hasPrivateAuthSecret = isPrivateAuthSecret(process.env.AUTH_SECRET);
 const adminInviteLifetime = 48 * 60 * 60 * 1000;
+const resetLifetime = 30 * 60 * 1000;
+const resetCooldown = 2 * 60 * 1000;
+const accountRoles = ["client", "admin", "owner"];
+
+if (production && !hasPrivateAuthSecret) {
+  console.error("Set a private AUTH_SECRET to start NestWise in production.");
+  process.exit(1);
+}
 
 const toMoney = (value) =>
   new Intl.NumberFormat("en-ZA", {
@@ -89,6 +102,7 @@ const hashPassword = (password, salt = crypto.randomBytes(16).toString("hex")) =
 };
 
 const verifyPassword = (password, storedHash = "") => {
+  if (typeof password !== "string") return false;
   const [salt, originalHash] = storedHash.split(":");
 
   if (!salt || !originalHash) return false;
@@ -97,33 +111,25 @@ const verifyPassword = (password, storedHash = "") => {
   return crypto.timingSafeEqual(Buffer.from(originalHash), Buffer.from(comparisonHash));
 };
 
-const signToken = (user) => {
-  const payload = Buffer.from(
-    JSON.stringify({ userId: user.id, sessionVersion: user.sessionVersion ?? 0, issuedAt: Date.now() })
-  ).toString("base64url");
-  const signature = crypto.createHmac("sha256", AUTH_SECRET).update(payload).digest("base64url");
+const { signToken, verifyToken } = sessionTokens(AUTH_SECRET);
 
-  return `${payload}.${signature}`;
-};
+function clearPasswordReset(user) {
+  user.passwordResetHash = null;
+  user.passwordResetExpiresAt = null;
+}
 
-const verifyToken = (token = "") => {
-  const [payload, signature] = token.split(".");
-
-  if (!payload || !signature) return null;
-
-  const expectedSignature = crypto
-    .createHmac("sha256", AUTH_SECRET)
-    .update(payload)
-    .digest("base64url");
-
-  if (signature !== expectedSignature) return null;
-
-  try {
-    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-  } catch {
-    return null;
+function replacePassword(user, password) {
+  if ((user.role || "client") === "client") {
+    if (typeof password !== "string" || password.length < 6 || password.length > 128) {
+      throw new RequestError(400, "Use a password between 6 and 128 characters.");
+    }
+    user.passwordHash = hashPassword(password);
+  } else {
+    user.passwordHash = staffPassword(password);
   }
-};
+  user.sessionVersion = (user.sessionVersion ?? 0) + 1;
+  clearPasswordReset(user);
+}
 
 const publicUser = (user) => ({
   id: user.id,
@@ -243,9 +249,9 @@ app.post("/api/auth/signup", asyncRoute(async (req, res) => {
   const cleanEmail = requestEmail(email);
   const cleanPhone = requestText(phone, "Your phone number", 40);
 
-  if (typeof password !== "string" || password.length < 6) {
+  if (typeof password !== "string" || password.length < 6 || password.length > 128) {
     return res.status(400).json({
-      message: "Password must be at least 6 characters."
+      message: "Use a password between 6 and 128 characters."
     });
   }
 
@@ -306,6 +312,13 @@ app.post("/api/owner/signin", signInRoute("owner", "Sign in with a website owner
 
 app.post("/api/owner/signup", asyncRoute(async (req, res) => {
   res.set("Cache-Control", "no-store");
+  if (production && !ownerSetup) {
+    throw new RequestError(403, "The website owner must register through the private setup server.");
+  }
+  if (ownerSetup && (req.hostname !== "127.0.0.1" ||
+    (req.get("origin") && req.get("origin") !== `http://127.0.0.1:${PORT}`))) {
+    throw new RequestError(403, "Open the local owner setup address printed in your terminal.");
+  }
   if (!demo && !hasPrivateAuthSecret) {
     throw new RequestError(503, "Owner registration is unavailable. Set a private AUTH_SECRET and restart the backend.");
   }
@@ -331,6 +344,55 @@ app.post("/api/owner/signup", asyncRoute(async (req, res) => {
     store.users.push(owner);
   });
   res.status(201).json({ user: publicUser(owner) });
+}));
+
+app.post("/api/auth/password-reset/request", asyncRoute(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const { email, area = "client" } = req.body || {};
+  const address = requestEmail(email);
+  if (!accountRoles.includes(area)) throw new RequestError(400, "Choose a valid account type.");
+  const link = emailLink("/reset-password");
+  if (!emailConfigured(demo) || !link) {
+    throw new RequestError(503, "Password reset email is unavailable. Contact NestWise for help.");
+  }
+
+  const code = crypto.randomBytes(32).toString("hex");
+  const now = Date.now();
+  const recipient = await issuePasswordReset({
+    email: address,
+    area,
+    hash: codeHash(code),
+    expiresAt: new Date(now + resetLifetime),
+    cooldownBoundary: new Date(now + resetLifetime - resetCooldown)
+  });
+
+  res.status(202).json({ message: "If the email matches an account, a password reset link will arrive shortly." });
+  if (!recipient) return;
+
+  link.searchParams.set("area", area);
+  link.hash = new URLSearchParams({ code }).toString();
+  const delivery = await sendEmail({
+    to: recipient,
+    subject: "Reset your NestWise password",
+    text: `Use this link to reset your NestWise password: ${link.href}\n\nThe link expires in 30 minutes and can be used once. If you didn't request it, you can ignore this message.`,
+    demo,
+    privateLink: true
+  });
+  if (delivery === "failed") console.warn("A NestWise password reset email could not be delivered.");
+}));
+
+app.post("/api/auth/password-reset/confirm", asyncRoute(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const { code, password } = req.body || {};
+  const invalid = "This reset link is invalid or has expired. Request a new link.";
+  if (typeof code !== "string" || !codePattern.test(code)) throw new RequestError(400, invalid);
+  const hash = codeHash(code);
+  await updateStore((store) => {
+    const user = store.users.find((account) => !account.disabled && account.passwordResetHash === hash);
+    if (!user || !(Date.parse(user.passwordResetExpiresAt) > Date.now())) throw new RequestError(400, invalid);
+    replacePassword(user, password);
+  });
+  res.json({ message: "Password reset. Sign in with your new password." });
 }));
 
 function clearAdminInvitation(user) {
@@ -462,6 +524,7 @@ app.patch("/api/owner/admins/:id", requireOwner, asyncRoute(async (req, res) => 
     if (passwordHash || (cleanEmail && cleanEmail !== user.email) || (disabled && !user.disabled)) {
       user.sessionVersion = (user.sessionVersion ?? 0) + 1;
       clearAdminInvitation(user);
+      clearPasswordReset(user);
     }
     user.name = cleanName ?? user.name;
     user.email = cleanEmail ?? user.email;
@@ -687,22 +750,18 @@ app.patch("/api/auth/profile", requireAuth, asyncRoute(async (req, res) => {
 }));
 
 app.patch("/api/auth/password", requireAuth, asyncRoute(async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
-
-  if (!newPassword || newPassword.length < 6) {
-    return res.status(400).json({ message: "New password must be at least 6 characters." });
-  }
-
+  const { currentPassword, newPassword } = req.body || {};
+  let user;
   await updateStore((data) => {
-    const user = data.users.find((item) => item.id === req.user.id);
+    user = data.users.find((item) => item.id === req.user.id);
     if (!user) throw new RequestError(404, "Account not found.");
     if (!verifyPassword(currentPassword, user.passwordHash)) {
       throw new RequestError(401, "Current password is incorrect.");
     }
-    user.passwordHash = hashPassword(newPassword);
+    replacePassword(user, newPassword);
   });
 
-  return res.json({ message: "Password changed successfully." });
+  return res.json({ message: "Password changed successfully.", token: signToken(user), user: publicUser(user) });
 }));
 
 app.delete("/api/auth/account", requireAuth, asyncRoute(async (req, res) => {
@@ -844,8 +903,7 @@ app.post("/api/bookings", requireAuth, asyncRoute(async (req, res) => {
     preferredTime,
     message,
     personalDetails = {},
-    financing = {},
-    emergencyContact = {}
+    financing = {}
   } = req.body;
   if (!["buy", "rent", "viewing"].includes(action)) {
     return res.status(400).json({ message: "Please choose buy, rent, or viewing." });
@@ -853,7 +911,7 @@ app.post("/api/bookings", requireAuth, asyncRoute(async (req, res) => {
 
   const application = action === "viewing" ? {} : personalDetails;
   const booking = {
-    id: Date.now(),
+    id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
     userId: req.user.id,
     propertyId: Number(propertyId),
     action,
@@ -864,11 +922,6 @@ app.post("/api/bookings", requireAuth, asyncRoute(async (req, res) => {
       fullName: personalDetails.fullName || req.user.name,
       email: normalize(personalDetails.email || req.user.email),
       phone: personalDetails.phone || req.user.phone || "",
-      idNumber: application.idNumber || "",
-      occupation: application.occupation || "",
-      employer: application.employer || "",
-      monthlyIncome: application.monthlyIncome || "",
-      currentAddress: application.currentAddress || "",
       moveInDate: application.moveInDate || "",
       householdSize: application.householdSize || "",
       notes: application.notes || ""
@@ -878,19 +931,19 @@ app.post("/api/bookings", requireAuth, asyncRoute(async (req, res) => {
       depositReady: Boolean(financing.depositReady),
       preApproved: Boolean(financing.preApproved)
     },
-    emergencyContact: action === "viewing" ? {} : {
-      name: emergencyContact.name || "",
-      phone: emergencyContact.phone || "",
-      relationship: emergencyContact.relationship || ""
-    },
+    emergencyContact: {},
     status: "Pending agent review",
     createdAt: new Date().toISOString()
   };
 
   await updateStore(async (data, connection) => {
     const properties = await readProperties(connection);
-    if (!properties.some((item) => item.id === booking.propertyId && item.state === "published")) {
+    const property = properties.find((item) => item.id === booking.propertyId && item.state === "published");
+    if (!property) {
       throw new RequestError(404, "Property not found.");
+    }
+    if ((action === "buy" && property.status !== "For Sale") || (action === "rent" && property.status !== "For Rent")) {
+      throw new RequestError(400, "Choose a request that matches this property's listing type.");
     }
     if (!data.users.some((user) => user.id === req.user.id)) {
       throw new RequestError(401, "Please sign in to continue.");
@@ -963,14 +1016,34 @@ app.post("/api/inquiries", asyncRoute(async (req, res) => {
 }));
 
 const clientDist = path.resolve(__dirname, "../dist");
+const indexPage = path.join(clientDist, "index.html");
+
+app.get("/robots.txt", (_req, res) => {
+  res.type("text/plain").send(robots(emailLink("/"), demo || mailpitMode || ownerSetup));
+});
+
+app.get("/sitemap.xml", asyncRoute(async (_req, res) => {
+  const origin = emailLink("/");
+  if (!origin) return res.status(503).type("text/plain").send("Configure the public website URL to generate a sitemap.");
+  res.type("application/xml").send(sitemap(origin, await readProperties()));
+}));
+
 app.use(express.static(clientDist));
+
+app.get("/properties/:id(\\d+)", asyncRoute(async (req, res) => {
+  const listing = (await readProperties()).find(({ id }) => id === Number(req.params.id));
+  if (!listing || !publicListing(listing)) return res.status(404).sendFile(indexPage);
+
+  const [html, settings] = await Promise.all([readFile(indexPage, "utf8"), readSiteSettings()]);
+  return res.type("html").send(listingMetadata(html, listing, settings.siteName, emailLink("/")));
+}));
 
 app.get("*", (req, res) => {
   if (req.path.startsWith("/api")) {
     return res.status(404).json({ message: "API route not found" });
   }
 
-  return res.sendFile(path.join(clientDist, "index.html"));
+  return res.sendFile(indexPage);
 });
 
 app.use((error, _req, res, _next) => {
@@ -981,8 +1054,9 @@ app.use((error, _req, res, _next) => {
   res.status(500).json({ message: "Server error. Please try again." });
 });
 
-const server = app.listen(PORT, demo || mailpitMode ? "127.0.0.1" : undefined, () => {
+const server = app.listen(PORT, demo || mailpitMode || ownerSetup ? "127.0.0.1" : undefined, () => {
   console.log(`NestWise API running on http://localhost:${PORT}${demo ? " (local demo)" : ""}`);
+  if (ownerSetup) console.log(`Register the website owner at http://127.0.0.1:${PORT}/owner/signup.`);
 });
 
 server.on("error", (error) => {

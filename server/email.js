@@ -8,6 +8,16 @@ export const emailSiteUrl = () => mailpitMode
   ? mailpitSiteUrl
   : (process.env.SITE_URL?.trim() || process.env.RENDER_EXTERNAL_URL);
 
+export function emailLink(pathname) {
+  try {
+    const url = new URL(pathname, emailSiteUrl());
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    return !mailpitMode && (url.protocol !== "https:" || local || url.username || url.password) ? null : url;
+  } catch {
+    return null;
+  }
+}
+
 export function emailConfigured(demo) {
   return !demo && (mailpitMode || Boolean(process.env.POSTMARK_SERVER_TOKEN && process.env.BOOKING_EMAIL_FROM));
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useOutletContext, useParams } from "react-router-dom";
 import BookingForm from "../components/BookingForm.jsx";
 import CompareButton from "../components/CompareButton.jsx";
 import ContactForm from "../components/ContactForm.jsx";
@@ -16,6 +16,7 @@ function PropertyDetails() {
 }
 
 function Listing({ id }) {
+  const siteName = useOutletContext()?.siteName || "NestWise Properties";
   const [property, setProperty] = useState(null);
   const [error, setError] = useState("");
   const [shareStatus, setShareStatus] = useState("");
@@ -30,6 +31,12 @@ function Listing({ id }) {
 
     return () => controller.abort();
   }, [id]);
+
+  useEffect(() => {
+    if (!property?.title) return;
+    document.title = `${property.title} | ${siteName}`;
+    return () => { document.title = siteName; };
+  }, [property?.title, siteName]);
 
   async function share() {
     const url = new URL(`/properties/${id}`, window.location.origin).href;

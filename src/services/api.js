@@ -84,6 +84,20 @@ export const signIn = (payload, { area } = {}) =>
   });
 
 export const getSiteSettings = (signal) => request("/site-settings", { signal });
+export const requestPasswordReset = (payload) =>
+  request("/auth/password-reset/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+
+export const confirmPasswordReset = (payload) =>
+  request("/auth/password-reset/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+
 export const getOwnerDashboard = (signal) => request("/owner/dashboard", { headers: authHeaders(), signal });
 
 export const createAdminInvitation = (payload) =>

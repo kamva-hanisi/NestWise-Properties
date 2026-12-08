@@ -3,10 +3,10 @@ import AdminHeader from "../components/AdminHeader.jsx";
 import PasswordField from "../components/PasswordField.jsx";
 import SectionHeader from "../components/SectionHeader.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { changePassword, updateProfile } from "../services/api.js";
+import { updateProfile } from "../services/api.js";
 
 function AdminSettings() {
-  const { user, logout, updateUser } = useAuth();
+  const { user, logout, updateUser, changePassword } = useAuth();
   const [profile, setProfile] = useState({
     name: user?.name || "",
     phone: user?.phone || "",
@@ -159,7 +159,7 @@ function AdminSettings() {
               <PasswordField label="Current password" name="currentPassword" autoComplete="current-password"
                 value={passwords.currentPassword} onChange={handlePasswordChange} required />
               <PasswordField label="New password" name="newPassword" autoComplete="new-password"
-                value={passwords.newPassword} onChange={handlePasswordChange} required />
+                value={passwords.newPassword} onChange={handlePasswordChange} minLength={12} maxLength={128} required />
               <button className="button button-secondary" type="submit">
                 Change Password
               </button>

@@ -129,6 +129,7 @@ function Layout({ managementAuth = false }) {
               <strong>{settings.siteName}</strong>
               <Link to="/about">About us</Link>
               <Link to="/contact">Contact an agent</Link>
+              <Link to="/privacy">Privacy notice</Link>
             </nav>
           </div>
           <p className="footer-credit">{settings.siteName} <span>Designed by Kamva Hanisi</span></p>

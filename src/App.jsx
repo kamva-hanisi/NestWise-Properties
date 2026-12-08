@@ -19,6 +19,8 @@ import OwnerPost from "./pages/OwnerPost.jsx";
 import OwnerDashboard from "./pages/OwnerDashboard.jsx";
 import InviteSignupPage from "./pages/InviteSignupPage.jsx";
 import Owners from "./pages/Owners.jsx";
+import PasswordRecovery from "./pages/PasswordRecovery.jsx";
+import Privacy from "./pages/Privacy.jsx";
 import Properties from "./pages/Properties.jsx";
 import PropertyDetails from "./pages/PropertyDetails.jsx";
 import Rent from "./pages/Rent.jsx";
@@ -55,6 +57,8 @@ function App() {
         <Route path="owner/signin" element={<AuthPage key="owner-signin" area="owner" mode="signin" />} />
         <Route path="owner/signup" element={<AuthPage key="owner-signup" area="owner" mode="signup" />} />
         <Route path="owner/setup" element={<Navigate to="/owner/signup" replace />} />
+        <Route path="forgot-password" element={<PasswordRecovery key="forgot-password" />} />
+        <Route path="reset-password" element={<PasswordRecovery key="reset-password" reset />} />
       </Route>
       <Route element={<Layout />}>
         <Route index element={<Home />} />
@@ -74,6 +78,7 @@ function App() {
         <Route path="services" element={<Services />} />
         <Route path="about" element={<About />} />
         <Route path="contact" element={<Contact />} />
+        <Route path="privacy" element={<Privacy />} />
         <Route path="favorites" element={<Favorites />} />
         <Route path="compare" element={<Compare />} />
         <Route path="account" element={<Account />} />
