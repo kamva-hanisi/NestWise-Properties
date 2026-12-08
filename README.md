@@ -4,7 +4,7 @@ NestWise is a React and Express real estate site for buying, renting, selling, a
 
 ## Run with Docker
 
-Start Docker Desktop and use Docker Compose from the project directory. On a fresh checkout, copy `.env.example` to `.env` and set `PGPASSWORD`, `AUTH_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`.
+Start Docker Desktop and use Docker Compose from the project directory. On a fresh checkout, copy `.env.example` to `.env` and set `PGPASSWORD` and a private `AUTH_SECRET`. Register the first owner using the setup steps below.
 
 ```bash
 docker compose up -d --build --wait
@@ -63,26 +63,24 @@ Sign in to migrated accounts with their existing passwords.
 - Open a listing at `/properties/:id` for its photos, description, amenities, and availability. You can share it, see related homes, send an inquiry, or request a viewing, purchase, or rental.
 - Clients can create an account at `/signup`, sign in at `/signin`, and review viewing requests in `/account`.
 - Property sellers use a client account at `/submissions` to submit a property for sale or rent, track the review, and open published listings.
-- Staff use a private invitation link to register and sign in at `/admin/signin`. The `/admin` dashboard supports property submission reviews, enquiry status updates, and viewing requests.
-- The first website owner uses a private setup link and signs in at `/owner/signin`. The `/owner` dashboard manages admin accounts and the site's public business name and contact details.
+- Invited staff register at `/admin/signup` and return through `/admin/signin`. The `/admin` dashboard supports property submission reviews, enquiry status updates, and viewing requests.
+- The website owner creates an account at `/owner/signup` and signs in at `/owner/signin`. The `/owner` dashboard gives an overview of admin accounts. The owner manages invitations and the site's public business details at `/owner/settings`.
 - Confirm a viewing or propose a different time from the admin dashboard. Clients can accept or suggest another time in **My Requests**. Viewing times use South African Standard Time (SAST).
 - Use `/admin/listings` to create a listing or convert an owner submission into a draft. Upload up to eight JPEG, PNG, or WebP photos (2 MB each), choose a cover photo, and publish, archive, or mark the listing sold or let. Sold and let listings stay accessible by direct link. Drafts and archived listings are visible to admins.
 
-## Website owner setup
+## Website owner registration
 
-To hand off a fresh deployment, run this command against the PostgreSQL database used by that deployment. Use the buyer's email, the deployed website URL, and the private `AUTH_SECRET` configured for the backend.
+On a fresh deployment, open `/owner/signup` and enter the owner's name, email, and password. After creating the account, sign in at `/owner/signin` to open the owner dashboard.
 
-```sh
-npm run owner:link -- buyer@example.com https://properties.example.com
-```
+The first successful signup creates the site's single owner account. Complete owner registration before making a fresh site public.
 
-For the Docker app service, use `docker compose exec app npm run owner:link -- buyer@example.com https://properties.example.com`. The command can also read the website URL from `SITE_URL`.
+### Admin invitations
 
-Share the printed link privately with the buyer. Their email is filled in on the setup page. They enter their name, choose a password, and go to the owner dashboard. The link expires after 48 hours and is consumed when the account is created. Run the command again to replace an unclaimed link. Once an owner account exists, use `/owner/signin`.
+In **Owner Settings → Admin accounts → Invite an admin**, enter the person's name and email. Select **Send invitation** to generate a setup code and email it with the signup link, or **Create setup code** to copy and share the invitation details yourself. The recipient opens `/admin/signup`, enters their name, invited email address, setup code, and password, then goes straight to the admin dashboard. Each code expires after 48 hours and can be used once. **Send new invitation** replaces a pending code.
 
-For a local test, start PostgreSQL, `npm run dev:api`, and `npm run dev:web`, then pass `http://localhost:5173` as the website URL. The command checks that the running website accepts the generated link before printing it.
+For email delivery, configure `POSTMARK_SERVER_TOKEN`, `BOOKING_EMAIL_FROM` with a verified sender address, and `SITE_URL` with the public HTTPS address of the deployed website. If email is unavailable, the owner can still copy the signup link and setup code.
 
-In **Admin accounts → Invite an admin**, enter a staff member's name and email, select **Create invitation**, then **Copy invitation link**. Share the link privately. The recipient opens it and chooses a password for their prefilled email address. Each link expires after 48 hours and can be used once. **New link** replaces a pending invitation. You can also set an initial password, edit accounts, reset passwords, and disable or restore sign-in. Disabling an account, resetting its password, or changing its email ends its existing sessions. **Site settings** updates the public business name and contact details.
+Owner Settings also lets you set an initial password, edit accounts, reset passwords, and disable or restore sign-in. Disabling an account, resetting its password, or changing its email ends its existing sessions. **Site settings** updates the public business name and contact details.
 
 ## Booking emails
 
@@ -90,7 +88,7 @@ Set `POSTMARK_SERVER_TOKEN`, `BOOKING_EMAIL_FROM` to a verified sender, and `SIT
 
 ## Hosted deployment
 
-The `render.yaml` file describes a Docker web service. Set `DATABASE_URL` to the hosted PostgreSQL connection string and configure `AUTH_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. The app initializes the schema at startup, so the database user needs permission to create tables and indexes. Run `database/sample-catalog.sql` against the initialized database to load the optional sample catalog.
+The `render.yaml` file describes a Docker web service. Set `DATABASE_URL` to the hosted PostgreSQL connection string and configure a private `AUTH_SECRET`. The app initializes the schema at startup, so the database user needs permission to create tables and indexes. Run `database/sample-catalog.sql` against the initialized database to load the optional sample catalog.
 
 ## Listings API
 

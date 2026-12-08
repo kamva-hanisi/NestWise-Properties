@@ -66,10 +66,8 @@ export const signUp = (payload, { area } = {}) =>
     body: JSON.stringify(payload)
   });
 
-const accessLinkEndpoints = { admin: "/admin/invitation-link", owner: "/owner/setup-link" };
-
-export const verifyAccessLink = (area, code, signal) =>
-  request(accessLinkEndpoints[area], {
+export const verifyAdminInvitation = (code, signal) =>
+  request("/admin/invitation-link", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code }),

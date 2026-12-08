@@ -874,6 +874,8 @@ body {
     flex-wrap: wrap;
     align-items: center;
     gap: 18px;
+
+    a[aria-current="page"] { color: white; text-decoration: underline; text-underline-offset: 4px; }
   }
 }
 
@@ -882,6 +884,15 @@ body {
   font-size: clamp(2rem, 4vw, 3.1rem);
   line-height: 1.05;
   letter-spacing: -.05em;
+}
+
+.owner-dashboard-site {
+  margin: 0 0 20px;
+  color: var(--muted);
+}
+
+.owner-admin-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
 }
 
 .owner-admin-list {
@@ -1036,6 +1047,19 @@ body {
   h1 { letter-spacing: -.045em; }
   small { color: var(--muted); }
   .auth-form .alert { margin: 0; }
+}
+
+.management-signup {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+
+  p {
+    margin: 0;
+    color: var(--muted);
+  }
 }
 
 .password-field {

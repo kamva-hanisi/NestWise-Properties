@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import PasswordField from "../components/PasswordField.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { createAdminInvitation, getOwnerDashboard, saveAdminAccount, saveSiteSettings } from "../services/api.js";
 
 const newAdmin = { name: "", email: "", password: "", disabled: false, setup: "invite" };
+const deliveryMessages = {
+  test: "Postmark accepted the test email. Share the invitation details below with the recipient.",
+  unconfigured: "Email delivery needs a Postmark token and a verified sender. You can share the invitation details below.",
+  "site-url": "Set SITE_URL to the public HTTPS website address to email invitations. You can share the details below.",
+  failed: "The email provider did not confirm the send. You can share the invitation details below."
+};
 
 function adminStatus(admin) {
   if (admin.disabled) return "Disabled";
@@ -22,7 +28,6 @@ function AdminAccounts({ initialAdmins }) {
   const [invitation, setInvitation] = useState(null);
   const [copyStatus, setCopyStatus] = useState("");
   const nameInput = useRef(null);
-  const invitationInput = useRef(null);
 
   function edit(admin) {
     setForm(admin ? { ...admin, password: "" } : newAdmin);
@@ -37,7 +42,7 @@ function AdminAccounts({ initialAdmins }) {
     setForm((current) => ({ ...current, [target.name]: target.type === "checkbox" ? target.checked : target.value }));
   }
 
-  async function save({ id, name, email, password, disabled, setup }) {
+  async function save({ id, name, email, password, disabled, setup }, sendEmail) {
     setSaving(true);
     setNotice("");
     setError("");
@@ -46,19 +51,20 @@ function AdminAccounts({ initialAdmins }) {
     try {
       const payload = { name, email };
       const isInvitation = !id && setup === "invite";
-      if (!isInvitation) {
+      if (isInvitation) {
+        payload.sendEmail = sendEmail;
+      } else {
         if (id) payload.disabled = disabled;
         if (!id || password) payload.password = password;
       }
-      const { admin, code } = isInvitation ? await createAdminInvitation(payload) : await saveAdminAccount(payload, id);
+      const { admin, code, url, delivery } = isInvitation ? await createAdminInvitation(payload) : await saveAdminAccount(payload, id);
       setAdmins((current) => current.some((item) => item.id === admin.id)
         ? current.map((item) => item.id === admin.id ? admin : item)
         : [...current, admin]);
       setForm(newAdmin);
       if (code) {
-        const url = new URL("/admin/signup", window.location.origin);
-        url.hash = new URLSearchParams({ code }).toString();
-        setInvitation({ url: url.href, email: admin.email });
+        const signupUrl = url || new URL("/admin/signup", window.location.origin).href;
+        setInvitation({ url: signupUrl, code, email: admin.email, delivery });
       } else {
         setNotice(id ? "Admin account updated." : "Admin account created.");
       }
@@ -70,18 +76,17 @@ function AdminAccounts({ initialAdmins }) {
   }
 
   async function copyInvitation() {
+    const { url, code, email } = invitation;
     try {
-      await navigator.clipboard.writeText(invitation.url);
-      setCopyStatus("Invitation link copied.");
+      await navigator.clipboard.writeText(`Admin sign up: ${url}\nEmail address: ${email}\nSetup code: ${code}`);
+      setCopyStatus("Signup link, email address, and setup code copied.");
     } catch {
-      invitationInput.current?.focus();
-      invitationInput.current?.select();
-      setCopyStatus("Link selected. Copy it from the field above.");
+      setCopyStatus("Select the signup link and setup code above to copy them.");
     }
   }
 
   return (
-    <section className="detail-panel owner-admin-accounts" aria-labelledby="owner-admins-title">
+    <section id="admin-accounts" className="detail-panel owner-admin-accounts" aria-labelledby="owner-admins-title">
       <h2 id="owner-admins-title">Admin accounts</h2>
       {admins.length === 0 && <p>No admin accounts yet.</p>}
       <ul className="owner-admin-list">
@@ -96,15 +101,18 @@ function AdminAccounts({ initialAdmins }) {
             </span>
             {admin.pending && !admin.disabled && (
               <button className="button button-ghost" type="button" disabled={saving}
-                aria-label={`Create a new invitation link for ${admin.email}`}
-                onClick={() => save({ name: admin.name, email: admin.email, setup: "invite" })}>New link</button>
+                aria-label={`Send a new invitation to ${admin.email}`}
+                onClick={() => save({ name: admin.name, email: admin.email, setup: "invite" }, true)}>Send new invitation</button>
             )}
             <button className="button button-ghost" type="button" disabled={saving}
               aria-label={`Edit ${admin.name}, ${admin.email}`} onClick={() => edit(admin)}>Edit</button>
           </li>
         ))}
       </ul>
-      <form className="settings-form owner-admin-form" onSubmit={(event) => { event.preventDefault(); save(form); }}>
+      <form className="settings-form owner-admin-form" onSubmit={(event) => {
+        event.preventDefault();
+        save(form, event.nativeEvent.submitter?.value !== "link");
+      }}>
         <h3>{form.id ? "Edit admin account" : form.setup === "invite" ? "Invite an admin" : "Add an admin"}</h3>
         <label>
           <span>Full name</span>
@@ -118,7 +126,7 @@ function AdminAccounts({ initialAdmins }) {
           <label>
             <span>Account setup</span>
             <select name="setup" value={form.setup} onChange={change}>
-              <option value="invite">Create an invitation link</option>
+              <option value="invite">Invite by email or link</option>
               <option value="password">Set an initial password</option>
             </select>
           </label>
@@ -138,23 +146,33 @@ function AdminAccounts({ initialAdmins }) {
         {notice && <p className="alert alert-success" role="status">{notice}</p>}
         <div className="auth-actions">
           <button className="button button-secondary" type="submit" disabled={saving}>
-            {saving ? "Saving…" : form.id ? "Save admin" : form.setup === "invite" ? "Create invitation" : "Create admin"}
+            {saving ? "Saving…" : form.id ? "Save admin" : form.setup === "invite" ? "Send invitation" : "Create admin"}
           </button>
+          {!form.id && form.setup === "invite" && (
+            <button className="button button-ghost" type="submit" value="link" disabled={saving}>Create setup code</button>
+          )}
           {form.id && <button className="button button-ghost" type="button" onClick={() => edit()} disabled={saving}>Cancel</button>}
         </div>
       </form>
       {invitation && (
         <div className="alert alert-success owner-admin-invitation">
-          <p role="status">Invitation created for {invitation.email}.</p>
+          <p role="status">{invitation.delivery === "sent" ? "Invitation sent to" : "Invitation created for"} {invitation.email}.</p>
+          {deliveryMessages[invitation.delivery] && (
+            <p className="alert alert-error" role="alert">{deliveryMessages[invitation.delivery]}</p>
+          )}
           <label>
-            <span>Invitation link</span>
-            <input ref={invitationInput} value={invitation.url} readOnly onFocus={(event) => event.target.select()} />
+            <span>Signup link</span>
+            <input value={invitation.url} readOnly onFocus={(event) => event.target.select()} />
+          </label>
+          <label>
+            <span>Setup code</span>
+            <input value={invitation.code} readOnly onFocus={(event) => event.target.select()} />
           </label>
           <div className="auth-actions">
-            <button className="button button-secondary" type="button" onClick={copyInvitation}>Copy invitation link</button>
+            <button className="button button-secondary" type="button" onClick={copyInvitation}>Copy invitation details</button>
           </div>
           {copyStatus && <p role="status">{copyStatus}</p>}
-          <p>Share this link privately with the recipient. It expires in 48 hours.</p>
+          <p>Share the signup link and setup code privately with the recipient. The code expires in 48 hours.</p>
         </div>
       )}
     </section>
@@ -216,7 +234,25 @@ function SiteSettings({ initialSettings }) {
   );
 }
 
-export default function OwnerDashboard() {
+function OwnerOverview({ admins, settings }) {
+  const active = admins.filter((admin) => !admin.disabled && !admin.pending).length;
+  const invited = admins.filter((admin) => adminStatus(admin) === "Invited").length;
+  const disabled = admins.filter((admin) => admin.disabled).length;
+
+  return (
+    <>
+      <p className="owner-dashboard-site">{settings.siteName}</p>
+      <div className="admin-stats owner-admin-stats">
+        <div><strong>{active}</strong><span>Active admins</span></div>
+        <div><strong>{invited}</strong><span>Pending invitations</span></div>
+        <div><strong>{disabled}</strong><span>Disabled admins</span></div>
+      </div>
+      <Link className="button button-secondary" to="/owner/settings">Open settings</Link>
+    </>
+  );
+}
+
+export default function OwnerDashboard({ settingsPage = false }) {
   const { logout, token } = useAuth();
   const [dashboard, setDashboard] = useState(null);
   const [failure, setFailure] = useState(null);
@@ -238,13 +274,15 @@ export default function OwnerDashboard() {
         <div className="container owner-topbar">
           <strong>Website owner</strong>
           <nav aria-label="Owner navigation">
+            <NavLink to="/owner" end>Dashboard</NavLink>
+            <NavLink to="/owner/settings">Settings</NavLink>
             <Link to="/">View website</Link>
             <button className="nav-button" type="button" onClick={logout}>Sign out</button>
           </nav>
         </div>
       </header>
       <main className="section container page-section settings-page">
-        <h1 className="owner-dashboard-title">Website management</h1>
+        <h1 className="owner-dashboard-title">{settingsPage ? "Owner settings" : "Website owner dashboard"}</h1>
         {failure ? (
           <div>
             <p className="alert alert-error" role="alert">{failure.message}</p>
@@ -252,12 +290,14 @@ export default function OwnerDashboard() {
               ? <button className="button button-secondary" type="button" onClick={logout}>Sign in again</button>
               : <button className="button button-secondary" type="button" onClick={() => setReload((current) => current + 1)}>Retry</button>}
           </div>
-        ) : dashboard ? (
+        ) : !dashboard ? (
+          <p role="status">Loading website details…</p>
+        ) : settingsPage ? (
           <div className="settings-grid">
             <AdminAccounts initialAdmins={dashboard.admins} />
             <SiteSettings initialSettings={dashboard.settings} />
           </div>
-        ) : <p role="status">Loading website settings…</p>}
+        ) : <OwnerOverview admins={dashboard.admins} settings={dashboard.settings} />}
       </main>
     </div>
   );

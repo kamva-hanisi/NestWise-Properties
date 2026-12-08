@@ -46,14 +46,15 @@ function App() {
         <Route path="admin/settings" element={<AdminSettings />} />
       </Route>
       <Route element={<RequireRole role="owner" />}>
-        <Route path="owner" element={<OwnerDashboard />} />
+        <Route path="owner" element={<OwnerDashboard key="owner-dashboard" />} />
+        <Route path="owner/settings" element={<OwnerDashboard key="owner-settings" settingsPage />} />
       </Route>
       <Route element={<Layout managementAuth />}>
         <Route path="admin/signin" element={<AuthPage key="admin-signin" area="admin" mode="signin" />} />
-        <Route path="admin/signup" element={<InviteSignupPage key="admin-signup" area="admin" />} />
+        <Route path="admin/signup" element={<InviteSignupPage />} />
         <Route path="owner/signin" element={<AuthPage key="owner-signin" area="owner" mode="signin" />} />
-        <Route path="owner/signup" element={<InviteSignupPage key="owner-signup" area="owner" />} />
-        <Route path="owner/setup" element={<InviteSignupPage key="owner-setup" area="owner" />} />
+        <Route path="owner/signup" element={<AuthPage key="owner-signup" area="owner" mode="signup" />} />
+        <Route path="owner/setup" element={<Navigate to="/owner/signup" replace />} />
       </Route>
       <Route element={<Layout />}>
         <Route index element={<Home />} />
