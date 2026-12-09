@@ -21,7 +21,7 @@ export function robots(origin, local) {
   return [
     "User-agent: *", "Disallow: /api/", "Disallow: /owner", "Disallow: /admin",
     "Disallow: /account", "Disallow: /settings", "Disallow: /request/", "Disallow: /forgot-password",
-    "Disallow: /reset-password", `Sitemap: ${new URL("/sitemap.xml", origin).href}`, ""
+    "Disallow: /reset-password", "Disallow: /verify-email", `Sitemap: ${new URL("/sitemap.xml", origin).href}`, ""
   ].join("\n");
 }
 

@@ -51,6 +51,9 @@ const mapUser = (row) => ({
   adminInviteExpiresAt: toIso(row.admin_invite_expires_at),
   passwordResetHash: row.password_reset_hash,
   passwordResetExpiresAt: toIso(row.password_reset_expires_at),
+  emailVerificationRequired: row.email_verification_required,
+  emailVerificationHash: row.email_verification_hash,
+  emailVerificationExpiresAt: toIso(row.email_verification_expires_at),
   preferences: {
     emailUpdates: Boolean(row.email_updates),
     smsUpdates: Boolean(row.sms_updates),
@@ -172,20 +175,22 @@ export const readStore = async (connection = pool) => {
 export async function readSiteSettings() {
   const { rows: [settings] } = await pool.query(`
     SELECT site_name AS "siteName", contact_email AS "contactEmail",
-      contact_phone AS "contactPhone", office_address AS "officeAddress"
+      contact_phone AS "contactPhone", office_address AS "officeAddress",
+      privacy_email AS "privacyEmail", retention_notice AS "retentionNotice"
     FROM site_settings WHERE id = 1
   `);
   return settings || defaultSiteSettings;
 }
 
-export async function writeSiteSettings({ siteName, contactEmail, contactPhone, officeAddress }) {
+export async function writeSiteSettings({ siteName, contactEmail, contactPhone, officeAddress, privacyEmail, retentionNotice }) {
   await pool.query(`
-    INSERT INTO site_settings (id, site_name, contact_email, contact_phone, office_address)
-    VALUES (1, $1, $2, $3, $4)
+    INSERT INTO site_settings (id, site_name, contact_email, contact_phone, office_address, privacy_email, retention_notice)
+    VALUES (1, $1, $2, $3, $4, COALESCE($5::text, ''), COALESCE($6::text, ''))
     ON CONFLICT (id) DO UPDATE SET site_name = EXCLUDED.site_name,
       contact_email = EXCLUDED.contact_email, contact_phone = EXCLUDED.contact_phone,
-      office_address = EXCLUDED.office_address
-  `, [siteName, contactEmail, contactPhone, officeAddress]);
+      office_address = EXCLUDED.office_address, privacy_email = COALESCE($5, site_settings.privacy_email),
+      retention_notice = COALESCE($6, site_settings.retention_notice)
+  `, [siteName, contactEmail, contactPhone, officeAddress, privacyEmail, retentionNotice]);
 }
 
 export async function readAdminInvitation(hash) {
@@ -203,6 +208,16 @@ export const issuePasswordReset = ({ email, area, hash, expiresAt, cooldownBound
       AND (password_reset_expires_at IS NULL OR password_reset_expires_at <= $5)
     RETURNING email
   `, [email, area, hash, expiresAt, cooldownBoundary]);
+  return rows[0]?.email;
+});
+
+export const issueClientVerification = ({ email, hash, expiresAt, cooldownBoundary }) => transaction(async (connection) => {
+  const { rows } = await connection.query(`
+    UPDATE users SET email_verification_hash = $2, email_verification_expires_at = $3
+    WHERE LOWER(email) = $1 AND role = 'client' AND NOT disabled AND email_verification_required
+      AND (email_verification_expires_at IS NULL OR email_verification_expires_at <= $4)
+    RETURNING email
+  `, [email, hash, expiresAt, cooldownBoundary]);
   return rows[0]?.email;
 });
 
@@ -244,7 +259,8 @@ async function writeStore(data, connection) {
   await insertRows(connection, "users", `id, name, email, phone, password_hash, role,
       email_updates, sms_updates, preferred_market, preferred_province,
       last_seen_at, created_at, disabled, session_version, admin_invite_hash, admin_invite_expires_at,
-      password_reset_hash, password_reset_expires_at`, (data.users || []).map((user) => [
+      password_reset_hash, password_reset_expires_at, email_verification_required,
+      email_verification_hash, email_verification_expires_at`, (data.users || []).map((user) => [
     user.id,
     user.name,
     user.email,
@@ -262,7 +278,10 @@ async function writeStore(data, connection) {
     user.adminInviteHash || null,
     toSqlDate(user.adminInviteExpiresAt),
     user.passwordResetHash || null,
-    toSqlDate(user.passwordResetExpiresAt)
+    toSqlDate(user.passwordResetExpiresAt),
+    user.emailVerificationRequired ?? false,
+    user.emailVerificationHash || null,
+    toSqlDate(user.emailVerificationExpiresAt)
   ]));
 
   await insertRows(connection, "bookings", `id, user_id, property_id, action, viewing_date, message,

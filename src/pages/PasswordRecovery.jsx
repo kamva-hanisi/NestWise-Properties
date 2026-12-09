@@ -1,19 +1,19 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import PasswordField from "../components/PasswordField.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
+import { useLinkCode } from "../hooks/useLinkCode.js";
 import { confirmPasswordReset, requestPasswordReset } from "../services/api.js";
 
 const signin = { client: "/signin", admin: "/admin/signin", owner: "/owner/signin" };
-const readCode = (hash) => new URLSearchParams(hash.slice(1)).get("code") || "";
 
 export default function PasswordRecovery({ reset = false }) {
-  const { pathname, search, hash, state } = useLocation();
+  const { search, state } = useLocation();
   const navigate = useNavigate();
   const { logout } = useAuth();
   const requestedArea = new URLSearchParams(search).get("area");
   const area = Object.hasOwn(signin, requestedArea) ? requestedArea : "client";
-  const [code, setCode] = useState(() => readCode(hash));
+  const code = useLinkCode(reset);
   const [email, setEmail] = useState(typeof state?.email === "string" ? state.email : "");
   const [password, setPassword] = useState("");
   const [notice, setNotice] = useState("");
@@ -21,12 +21,6 @@ export default function PasswordRecovery({ reset = false }) {
   const [busy, setBusy] = useState(false);
   const minimum = area === "client" ? 6 : 12;
   const resetRequest = `/forgot-password?area=${area}`;
-
-  useEffect(() => {
-    if (!reset || !hash) return;
-    setCode(readCode(hash));
-    navigate(pathname + search, { replace: true });
-  }, [reset, hash, pathname, search, navigate]);
 
   async function submit(event) {
     event.preventDefault();

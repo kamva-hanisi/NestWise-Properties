@@ -268,6 +268,14 @@ function SiteSettings({ initialSettings }) {
         <span>Office address</span>
         <textarea name="officeAddress" value={settings.officeAddress} onChange={change} maxLength={200} rows={3} />
       </label>
+      <label>
+        <span>Privacy contact email</span>
+        <input name="privacyEmail" type="email" value={settings.privacyEmail} onChange={change} maxLength={190} />
+      </label>
+      <label>
+        <span>Approved data retention periods</span>
+        <textarea name="retentionNotice" value={settings.retentionNotice} onChange={change} maxLength={1200} rows={4} />
+      </label>
       {error && <p className="alert alert-error" role="alert">{error}</p>}
       {notice && <p className="alert alert-success" role="status">{notice}</p>}
       <button className="button button-secondary" type="submit" disabled={saving}>

@@ -13,17 +13,26 @@ import { emailConfigured, emailLink, mailpitInboxUrl, mailpitMode, sendEmail } f
 import { codeHash, codePattern, isPrivateAuthSecret, matchesCode } from "./setupCodes.js";
 import { sessionTokens } from "./sessionTokens.js";
 import { listingMetadata, robots, sitemap } from "./searchMetadata.js";
+import { clientVerification, markEmailVerified } from "./clientVerification.js";
+import { rateLimit } from "./rateLimits.js";
 import { inquiryStatuses, ownerSubmissionStatuses } from "../shared/propertyWorkflow.js";
 
 const demo = process.argv.includes("--demo");
 const ownerSetup = process.argv.includes("--owner-setup");
 const production = process.env.NODE_ENV === "production" || process.env.RENDER === "true";
 const { initialize, readAgents, readProperties, readStore, updateStore, saveListing, readListingPhoto,
-  readSiteSettings, writeSiteSettings, readAdminInvitation, issuePasswordReset } = demo
+  readSiteSettings, writeSiteSettings, readAdminInvitation, issuePasswordReset, issueClientVerification } = demo
   ? await import("./data/demoStore.js")
   : await import("./data/store.js");
 
 const app = express();
+const proxyHops = Number(process.env.TRUST_PROXY_HOPS ?? (process.env.RENDER === "true" ? 1 : 0));
+if (Number.isSafeInteger(proxyHops) && proxyHops > 0) app.set("trust proxy", proxyHops);
+
+const quarterHour = 15 * 60 * 1000;
+const signinLimit = rateLimit({ max: 25, windowMs: quarterHour, message: "Too many sign-in attempts. Try again later." });
+const accountEmailLimit = rateLimit({ max: 15, windowMs: quarterHour, message: "Too many account requests. Try again later." });
+const enquiryLimit = rateLimit({ max: 10, windowMs: quarterHour, message: "Too many enquiries. Try again later." });
 const PORT = ownerSetup ? process.env.OWNER_SETUP_PORT || 5050 : process.env.PORT || 5000;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -169,7 +178,7 @@ const getUserFromRequest = async (req) => {
   if (!session) return null;
 
   const data = await readStore();
-  return data.users.find((user) => user.id === session.userId && !user.disabled
+  return data.users.find((user) => user.id === session.userId && !user.disabled && !user.emailVerificationRequired
     && (user.sessionVersion ?? 0) === (session.sessionVersion ?? 0));
 };
 
@@ -243,7 +252,8 @@ app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", app: "NestWise Properties API", ...(mailpitMode && { emailMode: "mailpit" }) });
 });
 
-app.post("/api/auth/signup", asyncRoute(async (req, res) => {
+app.post("/api/auth/signup", accountEmailLimit, asyncRoute(async (req, res) => {
+  res.set("Cache-Control", "no-store");
   const { name, email, phone, password, preferences } = req.body || {};
   const cleanName = requestText(name, "Your name", 120, true);
   const cleanEmail = requestEmail(email);
@@ -255,6 +265,7 @@ app.post("/api/auth/signup", asyncRoute(async (req, res) => {
     });
   }
 
+  const verification = clientVerification(demo);
   const user = {
     id: crypto.randomInt(1_000_000, 2 ** 48 - 1),
     name: cleanName,
@@ -262,11 +273,12 @@ app.post("/api/auth/signup", asyncRoute(async (req, res) => {
     phone: cleanPhone,
     passwordHash: hashPassword(password),
     role: "client",
+    emailVerificationRequired: true,
+    emailVerificationHash: verification.hash,
+    emailVerificationExpiresAt: verification.expiresAt.toISOString(),
     preferences: normalizePreferences(preferences || {}),
     createdAt: new Date().toISOString()
   };
-  const token = signToken(user);
-
   await updateStore((store) => {
     if (store.users.some((account) => normalize(account.email) === cleanEmail)) {
       throw new RequestError(409, "An account with this email already exists.");
@@ -275,11 +287,43 @@ app.post("/api/auth/signup", asyncRoute(async (req, res) => {
     return store;
   });
 
+  const delivery = await verification.send(user.email);
   return res.status(201).json({
-    message: "Account created successfully.",
-    token,
-    user: publicUser(user)
+    message: delivery === "sent" || delivery === "mailpit"
+      ? "Open the verification link sent to your email to finish signing up."
+      : "Your account is waiting for verification. Request a new link if the email does not arrive.",
+    ...(mailpitMode && { inboxUrl: mailpitInboxUrl })
   });
+}));
+
+app.post("/api/auth/email-verification/request", accountEmailLimit, asyncRoute(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const email = requestEmail(req.body?.email);
+  const { hash, expiresAt, cooldownBoundary, send } = clientVerification(demo);
+  const recipient = await issueClientVerification({ email, hash, expiresAt, cooldownBoundary });
+  res.status(202).json({
+    message: "If the account is waiting for verification, a link will arrive shortly.",
+    ...(mailpitMode && { inboxUrl: mailpitInboxUrl })
+  });
+  if (recipient && await send(recipient) === "failed") console.warn("A NestWise verification email could not be delivered.");
+}));
+
+app.post("/api/auth/email-verification/confirm", accountEmailLimit, asyncRoute(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const { code, password } = req.body || {};
+  const invalid = "This verification link is invalid or has expired. Request a new link.";
+  if (typeof code !== "string" || !codePattern.test(code)) throw new RequestError(400, invalid);
+  const hash = codeHash(code);
+  let user;
+  await updateStore((store) => {
+    user = store.users.find((account) => account.role === "client" && !account.disabled
+      && account.emailVerificationRequired && account.emailVerificationHash === hash);
+    if (!user || !(Date.parse(user.emailVerificationExpiresAt) > Date.now())) throw new RequestError(400, invalid);
+    if (!verifyPassword(password, user.passwordHash)) throw new RequestError(401, "The signup password is incorrect.");
+    markEmailVerified(user);
+    clearPasswordReset(user);
+  });
+  res.json({ token: signToken(user), user: publicUser(user) });
 }));
 
 function signInRoute(requiredRole, roleError) {
@@ -298,6 +342,10 @@ function signInRoute(requiredRole, roleError) {
         : res.status(401).json({ message: "Invalid email or password." });
     }
 
+    if (user.emailVerificationRequired) {
+      return res.status(403).json({ message: "Verify your email before signing in. You can request a new verification link below." });
+    }
+
     return res.json({
       message: "Signed in successfully.",
       token: signToken(user),
@@ -306,9 +354,9 @@ function signInRoute(requiredRole, roleError) {
   });
 }
 
-app.post("/api/auth/signin", signInRoute("client"));
-app.post("/api/admin/signin", signInRoute("admin", "Sign in with an admin account to continue."));
-app.post("/api/owner/signin", signInRoute("owner", "Sign in with a website owner account to continue."));
+app.post("/api/auth/signin", signinLimit, signInRoute("client"));
+app.post("/api/admin/signin", signinLimit, signInRoute("admin", "Sign in with an admin account to continue."));
+app.post("/api/owner/signin", signinLimit, signInRoute("owner", "Sign in with a website owner account to continue."));
 
 app.post("/api/owner/signup", asyncRoute(async (req, res) => {
   res.set("Cache-Control", "no-store");
@@ -346,7 +394,7 @@ app.post("/api/owner/signup", asyncRoute(async (req, res) => {
   res.status(201).json({ user: publicUser(owner) });
 }));
 
-app.post("/api/auth/password-reset/request", asyncRoute(async (req, res) => {
+app.post("/api/auth/password-reset/request", accountEmailLimit, asyncRoute(async (req, res) => {
   res.set("Cache-Control", "no-store");
   const { email, area = "client" } = req.body || {};
   const address = requestEmail(email);
@@ -381,7 +429,7 @@ app.post("/api/auth/password-reset/request", asyncRoute(async (req, res) => {
   if (delivery === "failed") console.warn("A NestWise password reset email could not be delivered.");
 }));
 
-app.post("/api/auth/password-reset/confirm", asyncRoute(async (req, res) => {
+app.post("/api/auth/password-reset/confirm", accountEmailLimit, asyncRoute(async (req, res) => {
   res.set("Cache-Control", "no-store");
   const { code, password } = req.body || {};
   const invalid = "This reset link is invalid or has expired. Request a new link.";
@@ -391,6 +439,7 @@ app.post("/api/auth/password-reset/confirm", asyncRoute(async (req, res) => {
     const user = store.users.find((account) => !account.disabled && account.passwordResetHash === hash);
     if (!user || !(Date.parse(user.passwordResetExpiresAt) > Date.now())) throw new RequestError(400, invalid);
     replacePassword(user, password);
+    if (user.emailVerificationRequired) markEmailVerified(user);
   });
   res.json({ message: "Password reset. Sign in with your new password." });
 }));
@@ -550,16 +599,19 @@ app.get("/api/site-settings", asyncRoute(async (_req, res) => {
 }));
 
 app.put("/api/owner/site-settings", requireOwner, asyncRoute(async (req, res) => {
-  const { siteName, contactEmail, contactPhone, officeAddress } = req.body || {};
+  const { siteName, contactEmail, contactPhone, officeAddress, privacyEmail, retentionNotice } = req.body || {};
   const email = requestText(contactEmail, "A public email address", 190);
+  const privacy = requestText(privacyEmail, "A privacy contact email", 190);
   const settings = {
     siteName: requestText(siteName, "A site name", 60, true),
     contactEmail: email ? requestEmail(email) : "",
     contactPhone: requestText(contactPhone, "A phone number", 40),
-    officeAddress: requestText(officeAddress, "An office address", 200)
+    officeAddress: requestText(officeAddress, "An office address", 200),
+    ...(privacyEmail !== undefined && { privacyEmail: privacy ? requestEmail(privacy) : "" }),
+    ...(retentionNotice !== undefined && { retentionNotice: requestText(retentionNotice, "Retention periods", 1200) })
   };
   await writeSiteSettings(settings);
-  res.json({ settings });
+  res.json({ settings: await readSiteSettings() });
 }));
 
 app.get("/api/admin/dashboard", requireAdmin, asyncRoute(async (_req, res) => {
@@ -983,7 +1035,7 @@ app.get("/api/about", asyncRoute(async (_req, res) => {
   });
 }));
 
-app.post("/api/inquiries", asyncRoute(async (req, res) => {
+app.post("/api/inquiries", enquiryLimit, asyncRoute(async (req, res) => {
   const { name, email, phone, message, propertyId } = req.body || {};
   const listingId = propertyId ? Number(propertyId) : null;
   if (listingId !== null && (!Number.isSafeInteger(listingId) || listingId <= 0)) {

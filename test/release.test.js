@@ -11,6 +11,7 @@ import test from "node:test";
 import pg from "pg";
 import { sessionLifetime, sessionTokens } from "../server/sessionTokens.js";
 import { listingMetadata, robots, sitemap } from "../server/searchMetadata.js";
+import { rateLimit } from "../server/rateLimits.js";
 
 test("sessions expire and altered tokens are rejected", () => {
   let now = 1_800_000_000_000;
@@ -42,6 +43,28 @@ test("search metadata escapes listing content and indexes published listings", (
   assert.match(head, /&lt;img src=x&gt; &quot;view&quot;/);
   assert.match(head, /house%202.jpg/);
   assert.match(head, /rel="canonical"/);
+});
+
+test("a request limit applies per client and recovers after its window", () => {
+  let now = 1000;
+  let passed = 0;
+  const limit = rateLimit({ max: 2, windowMs: 2000, message: "Try again later.", clock: () => now });
+  const results = [];
+  const send = {
+    set(name, value) { results.push([name, value]); return this; },
+    status(value) { results.push(value); return this; },
+    json(value) { results.push(value); }
+  };
+  const attempt = (ip) => limit({ ip }, send, () => { passed += 1; });
+  attempt("source-a");
+  attempt("source-a");
+  attempt("source-a");
+  attempt("source-b");
+  assert.equal(passed, 3);
+  assert.deepEqual(results, [["Retry-After", "2"], 429, { message: "Try again later." }]);
+  now += 2000;
+  attempt("source-a");
+  assert.equal(passed, 4);
 });
 
 async function freePort() {
@@ -154,6 +177,12 @@ test("production signup, recovery, invitations and bookings", {
   const registered = await call(setupSite, "/owner/signup", { body: owner, status: 201 });
   assert.equal(registered.token, undefined);
   const ownerSession = await call(site, "/owner/signin", { body: owner });
+  const policy = { siteName: "NestWise Properties", contactEmail: "office@example.test",
+    privacyEmail: "privacy@example.test", retentionNotice: "Approved fixture schedule." };
+  const published = await call(site, "/owner/site-settings", { method: "PUT", body: policy, token: ownerSession.token });
+  assert.equal(published.settings.privacyEmail, policy.privacyEmail);
+  await call(site, "/owner/site-settings", { method: "PUT", body: { siteName: policy.siteName }, token: ownerSession.token });
+  assert.equal((await call(site, "/site-settings")).settings.retentionNotice, policy.retentionNotice);
 
   const admin = { name: "Test Admin", email: "admin@example.test", password };
   const invitation = await call(site, "/owner/admin-invitations", {
@@ -167,7 +196,22 @@ test("production signup, recovery, invitations and bookings", {
   await call(site, "/owner/dashboard", { token: staff.token, status: 403 });
 
   const client = { name: "Test Client", email: "client@example.test", password };
-  const customer = await call(site, "/auth/signup", { body: client, status: 201 });
+  const pending = await call(site, "/auth/signup", { body: client, status: 201 });
+  assert.equal(pending.token, undefined);
+  await call(site, "/auth/signin", { body: client, status: 403 });
+  const verification = await mailFor(client.email, "Verify your NestWise email");
+  assert.ok(verification.TextBody.includes("https://nestwise.example.test/verify-email"));
+  const verifyCode = verification.TextBody.match(/#code=([a-f0-9]{64})/)?.[1];
+  assert.ok(verifyCode);
+  await call(site, "/auth/email-verification/confirm", { body: { code: verifyCode, password: "wrong password" }, status: 401 });
+  const customer = await call(site, "/auth/email-verification/confirm", { body: { code: verifyCode, password } });
+  await call(site, "/auth/email-verification/confirm", { body: { code: verifyCode, password }, status: 400 });
+  assert.equal(customer.user.email, client.email);
+  const legacy = { name: "Existing Client", email: "existing@example.test", password };
+  await pool.query(`INSERT INTO ${schema}.users (id, name, email, password_hash, role)
+    SELECT 900001, $1, $2, password_hash, 'client' FROM ${schema}.users WHERE email = $3`,
+  [legacy.name, legacy.email, client.email]);
+  await call(site, "/auth/signin", { body: legacy });
   const viewing = await call(site, "/bookings", { body: { propertyId: 1, action: "viewing" }, token: customer.token, status: 201 });
   const date = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   const change = await call(site, "/admin/bookings/" + viewing.booking.id, {
@@ -209,4 +253,14 @@ test("production signup, recovery, invitations and bookings", {
   const page = await fetch(site + "/properties/1");
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<meta property="og:title" content="Family Home/);
+
+  const enquiry = { name: "Test Enquiry", email: "enquiry@example.test", message: "Is the listing available?" };
+  for (let i = 0; i < 10; i++) {
+    await call(site, "/inquiries", { body: enquiry, status: 201 });
+  }
+  const throttled = await fetch(site + "/api/inquiries", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(enquiry)
+  });
+  assert.equal(throttled.status, 429);
+  assert.ok(Number(throttled.headers.get("Retry-After")) > 0);
 });

@@ -52,7 +52,7 @@ npm run dev:mailpit
 
 Running the command again while the services are up prints the existing site and inbox links.
 
-Sign in at [Owner sign in](http://127.0.0.1:5173/owner/signin), open **Settings → Admin accounts**, and select **Send test invitation**. Open the message in the [Mailpit inbox](http://127.0.0.1:8025), then use the local signup link and setup code to register the admin. This command also captures booking updates and password reset emails.
+Sign in at [Owner sign in](http://127.0.0.1:5173/owner/signin), open **Settings → Admin accounts**, and select **Send test invitation**. Open the message in the [Mailpit inbox](http://127.0.0.1:8025), then use the local signup link and setup code to register the admin. This command also captures client verification, booking updates, and password reset emails.
 
 ### Import demo records into a fresh database
 
@@ -111,11 +111,15 @@ Booking emails use the same email settings as admin invitations. The server emai
 
 **Forgot password?** is available from the client, admin and owner sign-in pages. Reset links expire after 30 minutes and can be used once. Sessions expire after 24 hours. Changing a password from Settings keeps the current session signed in and ends the older sessions. Resetting by email requires signing in again.
 
+New client accounts require an email verification link before signing in. The link lasts 24 hours. The confirmation page asks for the signup password before it starts the session. A client who forgot that password can complete recovery using an email reset link. Existing client accounts can continue signing in. Account and enquiry endpoints have request limits. Set `TRUST_PROXY_HOPS` to match the number of trusted forwarding proxies if a host differs from the default (one on Render, zero elsewhere). The limits are local to each server instance.
+
 ## Hosted deployment
 
 Deploy the Docker web service in `render.yaml` on Render or use the Dockerfile on another HTTPS host that runs Express. Set `DATABASE_URL` to the hosted PostgreSQL connection string and configure a private `AUTH_SECRET`. The database role needs permission to create tables and indexes. Prepare the first owner with the private setup command before opening the site.
 
-Before inviting staff or accepting customer requests, add the real business details in **Owner Settings**, publish the real inventory in **Manage listings**, and configure and test Postmark against a real inbox. The sample catalog is for local development and test databases. Confirm the business's privacy contact and applicable retention periods before accepting live requests. The public privacy notice describes the app's current behaviour; no retention schedule is applied automatically.
+Before inviting staff or accepting customer requests, add the real business details in **Owner Settings**, publish the real inventory in **Manage listings**, and configure and test Postmark against a real inbox. The sample catalog is for local development and test databases. Enter the approved privacy contact and retention periods in **Owner Settings** to publish them in the privacy notice. Publishing a retention policy does not enable automatic record deletion.
+
+For the production restore check, select a backup from the database host and restore it into a separate restricted database. Confirm the restored accounts, property photos, bookings, and settings against the backup date. Run the app against the restored database with outbound mail disabled or captured by Mailpit. Record the backup and restore times, then dispose of the test database according to the agreed retention policy.
 
 The server generates `/sitemap.xml` from published listings and serves listing-specific titles and social previews. The public HTTPS URL comes from `SITE_URL` or the Render service URL.
 

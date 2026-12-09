@@ -20,6 +20,7 @@ import OwnerDashboard from "./pages/OwnerDashboard.jsx";
 import InviteSignupPage from "./pages/InviteSignupPage.jsx";
 import Owners from "./pages/Owners.jsx";
 import PasswordRecovery from "./pages/PasswordRecovery.jsx";
+import EmailVerification from "./pages/EmailVerification.jsx";
 import Privacy from "./pages/Privacy.jsx";
 import Properties from "./pages/Properties.jsx";
 import PropertyDetails from "./pages/PropertyDetails.jsx";
@@ -59,6 +60,8 @@ function App() {
         <Route path="owner/setup" element={<Navigate to="/owner/signup" replace />} />
         <Route path="forgot-password" element={<PasswordRecovery key="forgot-password" />} />
         <Route path="reset-password" element={<PasswordRecovery key="reset-password" reset />} />
+        <Route path="verify-email" element={<EmailVerification key="verify-email" confirm />} />
+        <Route path="verify-email/request" element={<EmailVerification key="request-verification" />} />
       </Route>
       <Route element={<Layout />}>
         <Route index element={<Home />} />

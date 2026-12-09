@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { changePassword as updatePassword, getMe, signIn, signUp } from "../services/api.js";
+import { changePassword as updatePassword, confirmEmailVerification, getMe, signIn, signUp } from "../services/api.js";
 
 const AuthContext = createContext(null);
 const TOKEN_KEY = "nestwise:token";
@@ -47,6 +47,12 @@ export function AuthProvider({ children }) {
 
   const register = async (payload, options) => {
     const data = await signUp(payload, options);
+    if (data.token) saveSession(data);
+    return data;
+  };
+
+  const verifyEmail = async (payload) => {
+    const data = await confirmEmailVerification(payload);
     saveSession(data);
     return data;
   };
@@ -81,6 +87,7 @@ export function AuthProvider({ children }) {
       token,
       isAuthenticated: Boolean(user && token),
       register,
+      verifyEmail,
       login,
       changePassword,
       logout,

@@ -37,6 +37,9 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_invite_hash VARCHAR(64);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_invite_expires_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_hash VARCHAR(64);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_expires_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verification_required BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verification_hash VARCHAR(64);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verification_expires_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS site_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -45,6 +48,9 @@ CREATE TABLE IF NOT EXISTS site_settings (
   contact_phone VARCHAR(40) NOT NULL,
   office_address VARCHAR(200) NOT NULL
 );
+
+ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS privacy_email VARCHAR(190) NOT NULL DEFAULT '';
+ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS retention_notice TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS properties (
   id BIGINT NOT NULL,

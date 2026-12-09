@@ -47,7 +47,7 @@ function AuthPage({ mode, area = "client" }) {
   const [form, setForm] = useState(() => ({ ...initialForm, email: registeredEmail }));
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const { isAuthenticated, user, login, register } = useAuth();
+  const { isAuthenticated, user, login } = useAuth();
   const page = pages[area];
   const minimumPasswordLength = isOwner ? 12 : 6;
   const next = typeof state?.next === "string" && returnPaths[area].test(state.next) ? state.next : page.home;
@@ -71,7 +71,8 @@ function AuthPage({ mode, area = "client" }) {
         const { user: owner } = await signUp({ name, email, password }, { area });
         navigate(page.signIn, { replace: true, state: { registeredOwnerEmail: owner.email } });
       } else if (isSignup) {
-        await register(form, { area });
+        const { message, inboxUrl } = await signUp(form, { area });
+        navigate("/verify-email/request", { replace: true, state: { email, message, inboxUrl } });
       } else {
         await login({ email, password }, { area });
       }
@@ -119,6 +120,9 @@ function AuthPage({ mode, area = "client" }) {
           <p className="field-hint">See how we use your details in our <Link to="/privacy">privacy notice</Link>.</p>
         ) : (
           <p className="auth-switch"><Link to={`/forgot-password?area=${area}`} state={{ email: form.email }}>Forgot password?</Link></p>
+        )}
+        {!isSignup && area === "client" && (
+          <p className="auth-switch"><Link to="/verify-email/request" state={{ email: form.email }}>Resend verification email</Link></p>
         )}
         {isSignup || area === "client" ? (
           <p className="auth-switch">

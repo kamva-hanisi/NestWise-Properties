@@ -2,5 +2,7 @@ export const defaultSiteSettings = {
   siteName: "NestWise Properties",
   contactEmail: "",
   contactPhone: "",
-  officeAddress: ""
+  officeAddress: "",
+  privacyEmail: "",
+  retentionNotice: ""
 };

@@ -84,6 +84,20 @@ export const signIn = (payload, { area } = {}) =>
   });
 
 export const getSiteSettings = (signal) => request("/site-settings", { signal });
+export const requestEmailVerification = (email) =>
+  request("/auth/email-verification/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email })
+  });
+
+export const confirmEmailVerification = (payload) =>
+  request("/auth/email-verification/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+
 export const requestPasswordReset = (payload) =>
   request("/auth/password-reset/request", {
     method: "POST",
