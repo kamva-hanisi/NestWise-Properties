@@ -1,6 +1,31 @@
 # NestWise Properties
 
-NestWise is a React and Express real estate site for buying, renting, selling, and arranging viewings. It uses Vite and Sass on the frontend and PostgreSQL for its data store.
+**A South African property platform for buyers, renters, sellers, and the teams that manage their listings.**
+
+Browse homes, compare favourites, and arrange viewings. Behind the public site, staff manage listings and enquiries while the website owner manages administrator access.
+
+[Explore the interface](#in-the-browser) · [Run locally](#run-with-docker) · [Deploy NestWise](#hosted-deployment)
+
+[![NestWise homepage with a modern home and a buy or rent search form](docs/screenshots/homepage.jpg)](docs/screenshots/homepage.jpg)
+
+## In the browser
+
+| Property search | Listing details |
+| --- | --- |
+| [![Property search with filters and listing cards](docs/screenshots/property-search.jpg)](docs/screenshots/property-search.jpg) | [![Listing page with a property gallery, price, and viewing request button](docs/screenshots/listing-details.jpg)](docs/screenshots/listing-details.jpg) |
+| Filter homes by location, price, and size. Share the search or compare a shortlist. | Browse the gallery, review property details, and request a viewing. |
+
+Screenshots show the running app with the sample property catalog.
+
+## How NestWise works
+
+| Role | Workflow |
+| --- | --- |
+| **Client** | Find properties to buy or rent, save and compare favourites, request viewings, and submit a property for review. |
+| **Admin** | Review submissions, publish listings, manage enquiries, and coordinate viewings. |
+| **Website owner** | Invite and manage administrators and update the public business and privacy details. |
+
+The frontend uses **React, Vite, and Sass**. An **Express** API serves the site and stores listings, accounts, and bookings in **PostgreSQL**. **Docker Compose** runs the local stack, **Mailpit** captures development email, and **Postmark** sends production email.
 
 ## Run with Docker
 
