@@ -55,7 +55,7 @@ In pgAdmin 4, right-click **Servers** and choose **Register → Server**. Name i
 
 After saving, expand **Databases → nestwise_properties → Schemas → public → Tables**. Change `POSTGRES_HOST_PORT` in `.env` if you need a different host port. Docker publishes the database port on your computer’s loopback interface.
 
-### Run the frontend and backend in separate terminals
+### Run Vite and Express locally
 
 You can run Vite and Express on your computer while PostgreSQL runs in Docker. Install the Node.js dependencies and free the site port if the Docker app is running.
 
@@ -63,9 +63,12 @@ You can run Vite and Express on your computer while PostgreSQL runs in Docker. I
 npm ci
 docker compose stop app
 docker compose up -d --wait postgres
+npm run dev
 ```
 
-Run `npm run dev:web` in the frontend terminal and `npm run dev:api` in the backend terminal, both from the project folder. Open [the frontend](http://localhost:5173) or check [the backend](http://localhost:5000/api/health). Vite forwards `/api` to Express, and Express connects to the local Docker database on `POSTGRES_HOST_PORT`.
+`npm run dev` starts Express and waits for its health check before opening the Vite port. Open [the frontend](http://localhost:5173) or check [the backend](http://localhost:5000/api/health). Vite forwards `/api` to Express, and Express connects to the local Docker database on `POSTGRES_HOST_PORT`.
+
+If you need separate terminals, run `npm run dev:api` for Express and `npm exec vite` for Vite.
 
 ### Test emails locally with Mailpit
 
