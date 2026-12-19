@@ -55,20 +55,17 @@ In pgAdmin 4, right-click **Servers** and choose **Register → Server**. Name i
 
 After saving, expand **Databases → nestwise_properties → Schemas → public → Tables**. Change `POSTGRES_HOST_PORT` in `.env` if you need a different host port. Docker publishes the database port on your computer’s loopback interface.
 
-### Run Vite and Express locally
+### Run the development stack locally
 
-You can run Vite and Express on your computer while PostgreSQL runs in Docker. Install the Node.js dependencies and free the site port if the Docker app is running.
+Start Docker Desktop and configure `.env` as described above. Install the Node.js dependencies with `npm ci` on a fresh checkout. If the Docker app is serving the site, free port 5173 with `docker compose stop app` before starting Vite.
 
 ```powershell
-npm ci
-docker compose stop app
-docker compose up -d --wait postgres
 npm run dev
 ```
 
-`npm run dev` starts Express and waits for its health check before opening the Vite port. Open [the frontend](http://localhost:5173) or check [the backend](http://localhost:5000/api/health). Vite forwards `/api` to Express, and Express connects to the local Docker database on `POSTGRES_HOST_PORT`.
+`npm run dev` starts PostgreSQL in Docker and waits for it to become healthy before starting Express. Vite opens its port after the API passes its health check. Open [the frontend](http://localhost:5173) or check [the backend](http://localhost:5000/api/health).
 
-If you need separate terminals, run `npm run dev:api` for Express and `npm exec vite` for Vite.
+PostgreSQL stays running when you stop the dev servers. Run `docker compose stop postgres` to stop it. For separate terminals, start PostgreSQL with `npm run db:up`, then run `npm run dev:api` for Express and `npm exec vite` for Vite.
 
 ### Test emails locally with Mailpit
 
